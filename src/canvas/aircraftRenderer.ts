@@ -272,9 +272,13 @@ export function updateAircraftNode(
     node.lastKey = desiredKey;
   }
 
-  // Keep aircraft legible even when zoomed far out (gentle architectural scale floor)
-  const minVisualScale = Math.max(1, 14 / (dims.span * Math.max(0.03, worldScale)));
-  const clampedScale = Math.min(2.6, minVisualScale);
+  // Keep aircraft prominent and crisp across overview and zoomed-in views
+  const targetScreenSpan = dims.span > 70 ? 44 : dims.span > 50 ? 36 : 29;
+  const minVisualScale = Math.max(
+    1.2,
+    targetScreenSpan / (dims.span * Math.max(0.03, worldScale)),
+  );
+  const clampedScale = Math.min(5.2, minVisualScale);
 
   node.root.x = track.x;
   node.root.y = track.y;

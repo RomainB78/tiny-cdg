@@ -37,14 +37,18 @@ function WeatherIcon({ condition }: { condition: ParsedWeather['condition'] }) {
       return <CloudLightning className="w-3.5 h-3.5 text-amber-400" />;
     case 'clouds':
       return <Cloud className="w-3.5 h-3.5 text-slate-400" />;
-    default:
+    case 'clear':
       return <Sun className="w-3.5 h-3.5 text-amber-500" />;
+    default:
+      return <Cloud className="w-3.5 h-3.5 text-slate-400 opacity-70" />;
   }
 }
 
 export function TopBar({ onEnterTv }: TopBarProps) {
   const trafficMode = useAppStore((s) => s.trafficMode);
   const setTrafficMode = useAppStore((s) => s.setTrafficMode);
+  const liveFeedError = useAppStore((s) => s.liveFeedError);
+  const liveFeedSource = useAppStore((s) => s.liveFeedSource);
   const solar = useAppStore((s) => s.solar);
   const themeOverride = useAppStore((s) => s.themeOverride);
   const cycleThemeOverride = useAppStore((s) => s.cycleThemeOverride);
@@ -59,7 +63,6 @@ export function TopBar({ onEnterTv }: TopBarProps) {
   const cameraRotationLocked = useAppStore((s) => s.cameraRotationLocked);
   const toggleRotationLock = useAppStore((s) => s.toggleRotationLock);
   const recenterAirport = useAppStore((s) => s.recenterAirport);
-  const liveFallbackReason = useAppStore((s) => s.liveFallbackReason);
 
   const isNight = solar.isNightUi;
   const glass = glassPanelClass(isNight);
@@ -83,6 +86,7 @@ export function TopBar({ onEnterTv }: TopBarProps) {
               TINY CDG <span className={`font-normal ${muted} hidden lg:inline`}>· LFPG</span>
             </span>
             <span
+              title={liveFeedSource ? `Source: ${liveFeedSource}` : undefined}
               className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-mono-num font-semibold tracking-wide shrink-0 ${
                 trafficMode === 'live'
                   ? isNight
@@ -109,12 +113,18 @@ export function TopBar({ onEnterTv }: TopBarProps) {
             <span className={`text-[10px] ${muted} hidden xl:inline`}>PAR</span>
           </span>
 
-          <span className={`h-3.5 w-px hidden md:inline-block shrink-0 ${isNight ? 'bg-slate-700' : 'bg-slate-300'}`} />
+          <span
+            className={`h-3.5 w-px hidden md:inline-block shrink-0 ${
+              isNight ? 'bg-slate-700' : 'bg-slate-300'
+            }`}
+          />
 
           <span className="font-mono-num text-[11px] font-medium hidden md:inline whitespace-nowrap">
             <span className="text-sky-500 font-semibold">{String(airCount).padStart(2, '0')}</span>{' '}
             <span className={muted}>AIR</span> ·{' '}
-            <span className="text-emerald-500 font-semibold">{String(groundCount).padStart(2, '0')}</span>{' '}
+            <span className="text-emerald-500 font-semibold">
+              {String(groundCount).padStart(2, '0')}
+            </span>{' '}
             <span className={muted}>GND</span>
           </span>
 
@@ -129,51 +139,65 @@ export function TopBar({ onEnterTv }: TopBarProps) {
           </span>
         </div>
 
-        {liveFallbackReason && trafficMode === 'demo' && (
-          <div
-            className={`w-fit rounded-xl border px-3 py-1 text-[11px] ${glass} opacity-90`}
-          >
-            {liveFallbackReason}
+        {liveFeedError && trafficMode === 'live' && (
+          <div className={`w-fit rounded-xl border px-3 py-1 text-[11px] text-amber-500 ${glass}`}>
+            {liveFeedError}
           </div>
         )}
       </div>
 
-      {/* Top-Right: Weather/ATIS Pill & Icon Controls */}
+      {/* Top-Right: Real METAR Pill & Icon Controls */}
       <div className="pointer-events-auto relative flex flex-col items-end gap-2">
         <div className="flex items-center gap-2">
-          {/* Weather / ATIS Pill */}
           <button
             type="button"
             onClick={() => setAtisOpen(!isAtisOpen)}
-            title="Ouvrir le bulletin D-ATIS LFPG"
+            title="Ouvrir le METAR LFPG temps réel"
             className={`flex items-center whitespace-nowrap gap-2 rounded-2xl border px-3 py-1.5 sm:py-2 text-xs transition-all cursor-pointer ${glass} hover:scale-[1.01]`}
           >
             <WeatherIcon condition={weather.condition} />
-            <div className="flex items-center gap-1 font-mono-num text-[11px] font-medium whitespace-nowrap">
-              <Navigation
-                className="w-3 h-3 text-sky-500 transition-transform duration-500 shrink-0"
-                style={{ transform: `rotate(${windArrowRot}deg)` }}
-              />
-              <span>
-                {weather.windVariable
-                  ? 'VRB'
-                  : String(weather.windDirDeg ?? 250).padStart(3, '0')}
-                °/{weather.windSpeedKt}kt
+            {weather.loaded ? (
+              <>
+                <div className="flex items-center gap-1 font-mono-num text-[11px] font-medium whitespace-nowrap">
+                  {weather.windDirDeg != null && (
+                    <Navigation
+                      className="w-3 h-3 text-sky-500 transition-transform duration-500 shrink-0"
+                      style={{ transform: `rotate(${windArrowRot}deg)` }}
+                    />
+                  )}
+                  <span>
+                    {weather.windSpeedKt == null
+                      ? '—'
+                      : weather.windVariable
+                        ? `VRB/${weather.windSpeedKt}kt`
+                        : `${String(weather.windDirDeg ?? 0).padStart(3, '0')}°/${weather.windSpeedKt}kt`}
+                  </span>
+                </div>
+                {weather.tempC != null && (
+                  <span className={`hidden lg:inline font-mono-num text-[11px] whitespace-nowrap ${muted}`}>
+                    {weather.tempC}°C
+                  </span>
+                )}
+                {weather.qnhHpa != null && (
+                  <span className="hidden lg:inline font-mono-num text-[11px] font-semibold whitespace-nowrap">
+                    {weather.qnhHpa}
+                  </span>
+                )}
+                {weather.flightCategory && (
+                  <span
+                    className={`rounded-md px-1.5 py-0.5 font-mono-num text-[9.5px] font-bold whitespace-nowrap shrink-0 ${
+                      isNight ? 'bg-sky-500/20 text-sky-300' : 'bg-sky-500/12 text-sky-700'
+                    }`}
+                  >
+                    {weather.flightCategory}
+                  </span>
+                )}
+              </>
+            ) : (
+              <span className={`font-mono-num text-[11px] whitespace-nowrap ${muted}`}>
+                {weather.error ? 'METAR indisponible' : 'METAR…'}
               </span>
-            </div>
-            <span className={`hidden lg:inline font-mono-num text-[11px] whitespace-nowrap ${muted}`}>
-              {weather.tempC}°C
-            </span>
-            <span className="hidden lg:inline font-mono-num text-[11px] font-semibold whitespace-nowrap">
-              {weather.qnhHpa}
-            </span>
-            <span
-              className={`rounded-md px-1.5 py-0.5 font-mono-num text-[9.5px] font-bold whitespace-nowrap shrink-0 ${
-                isNight ? 'bg-sky-500/20 text-sky-300' : 'bg-sky-500/12 text-sky-700'
-              }`}
-            >
-              ATIS {weather.atisLetter}
-            </span>
+            )}
           </button>
 
           {/* Discreet Action Bar */}
@@ -220,9 +244,7 @@ export function TopBar({ onEnterTv }: TopBarProps) {
 
             <button
               type="button"
-              onClick={() =>
-                setTrafficMode(trafficMode === 'live' ? 'demo' : 'live', null)
-              }
+              onClick={() => setTrafficMode(trafficMode === 'live' ? 'demo' : 'live')}
               title="Basculer Live ADS-B / Démo réaliste"
               className={`flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-mono-num font-semibold transition-colors cursor-pointer ${btnCls}`}
             >
@@ -262,23 +284,23 @@ export function TopBar({ onEnterTv }: TopBarProps) {
           </div>
         </div>
 
-        {/* D-ATIS Popover */}
+        {/* Real METAR Popover */}
         {isAtisOpen && (
-          <div
-            className={`w-[340px] sm:w-[400px] rounded-2xl border p-4 transition-all ${glass}`}
-          >
+          <div className={`w-[340px] sm:w-[410px] rounded-2xl border p-4 transition-all ${glass}`}>
             <div className="flex items-center justify-between mb-2.5">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold tracking-wider uppercase">
-                  LFPG D-ATIS · INFO {weather.atisLetter}
+                  METAR LFPG · Temps réel
                 </span>
-                <span
-                  className={`rounded-md px-1.5 py-0.5 font-mono-num text-[10px] font-semibold ${
-                    isNight ? 'bg-slate-800 text-sky-300' : 'bg-slate-900/5 text-slate-700'
-                  }`}
-                >
-                  {weather.flightCategory}
-                </span>
+                {weather.flightCategory && (
+                  <span
+                    className={`rounded-md px-1.5 py-0.5 font-mono-num text-[10px] font-semibold ${
+                      isNight ? 'bg-slate-800 text-sky-300' : 'bg-slate-900/5 text-slate-700'
+                    }`}
+                  >
+                    {weather.flightCategory}
+                  </span>
+                )}
               </div>
               <button
                 type="button"
@@ -289,30 +311,40 @@ export function TopBar({ onEnterTv }: TopBarProps) {
               </button>
             </div>
 
-            <div
-              className={`rounded-xl border p-3 font-mono-num text-[11px] leading-relaxed space-y-1 ${
-                isNight
-                  ? 'bg-slate-900/75 border-slate-800 text-slate-200'
-                  : 'bg-slate-900/[0.04] border-slate-900/10 text-slate-800'
-              }`}
-            >
-              {weather.atisLines.map((line, i) => (
-                <div
-                  key={i}
-                  className={
-                    i === weather.atisLines.length - 1
-                      ? `pt-1.5 mt-1.5 border-t ${
-                          isNight ? 'border-slate-800 text-sky-300' : 'border-slate-200 text-sky-800'
-                        } break-words`
-                      : ''
-                  }
-                >
-                  {line}
-                </div>
-              ))}
-            </div>
+            {weather.loaded ? (
+              <div
+                className={`rounded-xl border p-3 font-mono-num text-[11px] leading-relaxed space-y-1 ${
+                  isNight
+                    ? 'bg-slate-900/75 border-slate-800 text-slate-200'
+                    : 'bg-slate-900/[0.04] border-slate-900/10 text-slate-800'
+                }`}
+              >
+                {weather.metarLines.map((line, i) => (
+                  <div
+                    key={i}
+                    className={
+                      i === weather.metarLines.length - 1
+                        ? `pt-1.5 mt-1.5 border-t ${
+                            isNight
+                              ? 'border-slate-800 text-sky-300'
+                              : 'border-slate-200 text-sky-800'
+                          } break-words`
+                        : ''
+                    }
+                  >
+                    {line}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className={`rounded-xl border p-3 font-mono-num text-[11px] ${muted}`}>
+                {weather.error
+                  ? `Impossible de récupérer le METAR LFPG (${weather.error}).`
+                  : 'Récupération du METAR officiel LFPG en cours…'}
+              </div>
+            )}
 
-            {weather.tempC <= 3 && (
+            {weather.loaded && weather.tempC != null && weather.tempC <= 3 && (
               <div className="mt-2.5 text-[11px] text-sky-500 font-medium">
                 Température ≤ 3°C : équipes de dégivrage actives sur les aires de trafic.
               </div>

@@ -1,11 +1,7 @@
 import type { MetarData, ParsedWeather, RawAdsbAircraft, RunwayConfigMode } from '../types/traffic';
 
-const DEFAULT_RAW_METAR =
-  'METAR LFPG 301830Z 25009KT 9999 FEW035 SCT080 11/06 Q1018 NOSIG';
-
-function parseVisibilityMeters(rawOb: string, visibMiles?: number | string): number {
+function parseVisibilityMeters(rawOb: string, visibMiles?: number | string): number | null {
   if (/\bCAVOK\b/.test(rawOb)) return 10000;
-  // Standard European 4-digit visibility after wind/VRB (or before weather)
   const m = rawOb.match(/\b(?:KT|MPS)\s+(?:[0-9]{3}V[0-9]{3}\s+)?([0-9]{4})\b/);
   if (m) {
     const val = Number(m[1]);
@@ -18,28 +14,36 @@ function parseVisibilityMeters(rawOb: string, visibMiles?: number | string): num
     const cleaned = parseFloat(visibMiles.replace('+', ''));
     if (!Number.isNaN(cleaned)) return Math.round(cleaned * 1609.34);
   }
-  return 10000;
+  return null;
 }
 
-function parseCondition(rawOb: string, cover?: string, wxString?: string): ParsedWeather['condition'] {
+function parseConditionAndLabel(
+  rawOb: string,
+  cover?: string,
+  wxString?: string,
+): { condition: ParsedWeather['condition']; wxLabel: string | null } {
   const combined = `${rawOb} ${wxString ?? ''}`.toUpperCase();
-  if (/\b\+?TS|\bVCTS|\bTSRA/.test(combined)) return 'storm';
-  if (/\b[+-]?SN\b|\bSHSN\b|\bSG\b/.test(combined)) return 'snow';
-  if (/\b[+-]?(RA|DZ|SHRA)\b/.test(combined)) return 'rain';
-  if (/\b(FG|FZFG|BCFG|MIFG)\b/.test(combined)) return 'fog';
-  if (/\b(BR|HZ)\b/.test(combined)) return 'mist';
-  if (cover === 'OVC' || cover === 'BKN' || /\b(OVC|BKN)[0-9]{3}/.test(combined)) return 'clouds';
-  return 'clear';
+  if (/\b\+?TS|\bVCTS|\bTSRA/.test(combined)) return { condition: 'storm', wxLabel: 'Orage (TS)' };
+  if (/\b[+-]?SN\b|\bSHSN\b|\bSG\b/.test(combined)) return { condition: 'snow', wxLabel: 'Neige (SN)' };
+  if (/\b[+-]?(RA|DZ|SHRA)\b/.test(combined)) return { condition: 'rain', wxLabel: 'Pluie (RA)' };
+  if (/\b(FG|FZFG|BCFG|MIFG)\b/.test(combined)) return { condition: 'fog', wxLabel: 'Brouillard (FG)' };
+  if (/\b(BR|HZ)\b/.test(combined)) return { condition: 'mist', wxLabel: 'Brume (BR)' };
+  if (cover === 'OVC' || cover === 'BKN' || /\b(OVC|BKN)[0-9]{3}/.test(combined)) {
+    return { condition: 'clouds', wxLabel: 'Couvert / Nuageux' };
+  }
+  if (/\b(FEW|SCT)[0-9]{3}/.test(combined)) return { condition: 'clouds', wxLabel: 'Peu nuageux' };
+  if (/\b(CAVOK|NSC|NCD|SKC|CLR)\b/.test(combined)) return { condition: 'clear', wxLabel: 'Ciel clair / CAVOK' };
+  return { condition: null, wxLabel: null };
 }
 
 function parseWindFromRaw(rawOb: string): {
   dir: number | null;
   variable: boolean;
-  speed: number;
+  speed: number | null;
   gust: number | null;
 } {
   const m = rawOb.match(/\b(VRB|[0-9]{3})([0-9]{2,3})(?:G([0-9]{2,3}))?KT\b/);
-  if (!m) return { dir: 250, variable: false, speed: 8, gust: null };
+  if (!m) return { dir: null, variable: false, speed: null, gust: null };
   return {
     dir: m[1] === 'VRB' ? null : Number(m[1]),
     variable: m[1] === 'VRB',
@@ -48,29 +52,92 @@ function parseWindFromRaw(rawOb: string): {
   };
 }
 
+function parseTempDewFromRaw(rawOb: string): { temp: number | null; dewp: number | null } {
+  const m = rawOb.match(/\b(M?[0-9]{2})\/(M?[0-9]{2})\b/);
+  if (!m) return { temp: null, dewp: null };
+  const parsePart = (s: string) => (s.startsWith('M') ? -Number(s.slice(1)) : Number(s));
+  return { temp: parsePart(m[1]), dewp: parsePart(m[2]) };
+}
+
+function parseQnhFromRaw(rawOb: string): number | null {
+  const m = rawOb.match(/\bQ([0-9]{4})\b/);
+  return m ? Number(m[1]) : null;
+}
+
+function parseCloudsFromRaw(rawOb: string): { ceilingFt: number | null; summary: string | null } {
+  const matches = Array.from(rawOb.matchAll(/\b(FEW|SCT|BKN|OVC|VV)([0-9]{3})(CB|TCU)?\b/g));
+  if (matches.length === 0) {
+    if (/\bCAVOK\b/.test(rawOb)) return { ceilingFt: null, summary: 'CAVOK' };
+    if (/\b(NSC|NCD)\b/.test(rawOb)) return { ceilingFt: null, summary: 'Pas de nuage significatif' };
+    return { ceilingFt: null, summary: null };
+  }
+  let ceilingFt: number | null = null;
+  const parts: string[] = [];
+  for (const m of matches) {
+    const cover = m[1];
+    const baseFt = Number(m[2]) * 100;
+    const suffix = m[3] ?? '';
+    parts.push(`${cover} ${baseFt} ft${suffix ? ` ${suffix}` : ''}`);
+    if (cover === 'BKN' || cover === 'OVC' || cover === 'VV') {
+      ceilingFt = ceilingFt == null ? baseFt : Math.min(ceilingFt, baseFt);
+    }
+  }
+  return { ceilingFt, summary: parts.join(' · ') };
+}
+
+export function createInitialWeatherState(error: string | null = null): ParsedWeather {
+  return {
+    loaded: false,
+    error,
+    rawOb: '',
+    windDirDeg: null,
+    windVariable: false,
+    windSpeedKt: null,
+    windGustKt: null,
+    tempC: null,
+    dewpointC: null,
+    qnhHpa: null,
+    visibilityM: null,
+    condition: null,
+    ceilingFt: null,
+    cloudsSummary: null,
+    wxLabel: null,
+    flightCategory: null,
+    reportTimeLabel: null,
+    metarLines: [],
+  };
+}
+
 export function parseMetarAndAtis(
   metar: MetarData | null,
   runwayConfig: RunwayConfigMode,
 ): ParsedWeather {
-  const rawOb = (metar?.rawOb && metar.rawOb.trim()) || DEFAULT_RAW_METAR;
-  const fallbackWind = parseWindFromRaw(rawOb);
+  const rawOb = metar?.rawOb?.trim() ?? '';
+  if (!rawOb) {
+    return createInitialWeatherState();
+  }
 
-  const windVariable = metar?.wdir === 'VRB' || (metar?.wdir == null && fallbackWind.variable);
+  const rawWind = parseWindFromRaw(rawOb);
+  const rawTd = parseTempDewFromRaw(rawOb);
+  const rawQnh = parseQnhFromRaw(rawOb);
+  const rawClouds = parseCloudsFromRaw(rawOb);
+
+  const windVariable = metar?.wdir === 'VRB' || (metar?.wdir == null && rawWind.variable);
   const windDirDeg =
     typeof metar?.wdir === 'number'
       ? metar.wdir
       : windVariable
         ? null
-        : fallbackWind.dir;
-  const windSpeedKt = typeof metar?.wspd === 'number' ? metar.wspd : fallbackWind.speed;
-  const windGustKt = typeof metar?.wgst === 'number' ? metar.wgst : fallbackWind.gust;
-  const tempC = typeof metar?.temp === 'number' ? Math.round(metar.temp) : 11;
-  const dewpointC = typeof metar?.dewp === 'number' ? Math.round(metar.dewp) : 6;
-  const qnhHpa = typeof metar?.altim === 'number' ? Math.round(metar.altim) : 1018;
+        : rawWind.dir;
+  const windSpeedKt = typeof metar?.wspd === 'number' ? metar.wspd : rawWind.speed;
+  const windGustKt = typeof metar?.wgst === 'number' ? metar.wgst : rawWind.gust;
+  const tempC = typeof metar?.temp === 'number' ? Math.round(metar.temp) : rawTd.temp;
+  const dewpointC = typeof metar?.dewp === 'number' ? Math.round(metar.dewp) : rawTd.dewp;
+  const qnhHpa = typeof metar?.altim === 'number' ? Math.round(metar.altim) : rawQnh;
   const visibilityM = parseVisibilityMeters(rawOb, metar?.visib);
-  const condition = parseCondition(rawOb, metar?.cover, metar?.wxString);
+  const { condition, wxLabel } = parseConditionAndLabel(rawOb, metar?.cover, metar?.wxString);
 
-  let ceilingFt: number | null = null;
+  let ceilingFt: number | null = rawClouds.ceilingFt;
   if (Array.isArray(metar?.clouds)) {
     for (const c of metar.clouds) {
       if ((c.cover === 'BKN' || c.cover === 'OVC') && typeof c.base === 'number') {
@@ -80,29 +147,39 @@ export function parseMetarAndAtis(
   }
 
   const timeMatch = rawOb.match(/\b[0-9]{2}([0-9]{2})([0-9]{2})Z\b/);
-  const reportTimeLabel = timeMatch ? `${timeMatch[1]}:${timeMatch[2]}Z` : 'LIVE Z';
-  const letterIdx = timeMatch ? (Number(timeMatch[1]) + Math.floor(Number(timeMatch[2]) / 30)) % 26 : 10;
-  const atisLetter = String.fromCharCode(65 + letterIdx);
+  const reportTimeLabel = timeMatch ? `${timeMatch[1]}:${timeMatch[2]} UTC` : null;
 
-  const arrRwys = runwayConfig === 'WEST' ? '27R / 26L' : '09L / 08R';
-  const depRwys = runwayConfig === 'WEST' ? '27L / 26R' : '09R / 08L';
-  const windStr = windVariable
-    ? `VRB ${String(windSpeedKt).padStart(2, '0')}KT`
-    : `${String(windDirDeg ?? 250).padStart(3, '0')}/${String(windSpeedKt).padStart(2, '0')}${windGustKt ? `G${windGustKt}` : ''}KT`;
-  const visStr = visibilityM >= 10000 ? '10KM+' : `${visibilityM}M`;
-  const rwyState = condition === 'rain' ? 'WET' : condition === 'snow' ? 'SLUSH/WET' : 'DRY';
+  let flightCategory = metar?.fltCat ?? null;
+  if (!flightCategory && (visibilityM != null || ceilingFt != null)) {
+    const v = visibilityM ?? 10000;
+    const c = ceilingFt ?? 10000;
+    if (v < 1600 || c < 500) flightCategory = 'LIFR';
+    else if (v < 5000 || c < 1000) flightCategory = 'IFR';
+    else if (v < 8000 || c < 3000) flightCategory = 'MVFR';
+    else flightCategory = 'VFR';
+  }
 
-  const atisLines = [
-    `PARIS CDG ARR/DEP ATIS INFO ${atisLetter} · ${reportTimeLabel}`,
-    `CONFIG ${runwayConfig === 'WEST' ? 'FACE OUEST (WEST OPS)' : 'FACE EST (EAST OPS)'}`,
-    `EXP ILS APP RWY ${arrRwys} · DEP RWY ${depRwys}`,
-    `RWY COND ${rwyState} · TRL 060 · TA 5000FT`,
-    `WIND ${windStr} · VIS ${visStr} · T ${tempC}°C / DP ${dewpointC}°C`,
-    `QNH ${qnhHpa} HPA · CAT ${metar?.fltCat ?? (visibilityM < 1500 ? 'IFR' : 'VFR')}`,
-    rawOb.startsWith('METAR') ? rawOb : `METAR ${rawOb}`,
+  const windStr =
+    windSpeedKt == null
+      ? '—'
+      : windVariable
+        ? `VRB ${String(windSpeedKt).padStart(2, '0')} KT`
+        : `${String(windDirDeg ?? 0).padStart(3, '0')}° / ${String(windSpeedKt).padStart(2, '0')}${windGustKt ? `G${windGustKt}` : ''} KT`;
+  const visStr =
+    visibilityM == null ? '—' : visibilityM >= 10000 ? '≥ 10 km' : `${visibilityM} m`;
+
+  const metarLines: string[] = [
+    reportTimeLabel ? `Observation LFPG · ${reportTimeLabel}` : 'Observation LFPG',
+    `Vent : ${windStr} · Visibilité : ${visStr}${wxLabel ? ` · ${wxLabel}` : ''}`,
+    `Nuages : ${rawClouds.summary ?? '—'}${ceilingFt != null ? ` (Plafond ${ceilingFt} ft)` : ''}`,
+    `Température : ${tempC != null ? `${tempC}°C` : '—'} · Point de rosée : ${dewpointC != null ? `${dewpointC}°C` : '—'} · QNH : ${qnhHpa != null ? `${qnhHpa} hPa` : '—'}`,
+    `Config pistes déduite : ${runwayConfig === 'WEST' ? 'Face Ouest (26/27)' : 'Face Est (08/09)'}`,
+    rawOb,
   ];
 
   return {
+    loaded: true,
+    error: null,
     rawOb,
     windDirDeg,
     windVariable,
@@ -114,10 +191,11 @@ export function parseMetarAndAtis(
     visibilityM,
     condition,
     ceilingFt,
-    flightCategory: metar?.fltCat ?? (visibilityM < 1500 ? 'LIFR' : visibilityM < 5000 ? 'IFR' : 'VFR'),
+    cloudsSummary: rawClouds.summary,
+    wxLabel,
+    flightCategory,
     reportTimeLabel,
-    atisLetter,
-    atisLines,
+    metarLines,
   };
 }
 
@@ -146,8 +224,12 @@ export function detectRunwayConfig(
     return westVotes > eastVotes ? 'WEST' : 'EAST';
   }
 
-  // Fallback to METAR wind (CDG uses West ops preferentially unless easterly >= 6 kt)
-  if (!weather.windVariable && weather.windDirDeg !== null && weather.windSpeedKt >= 6) {
+  if (
+    !weather.windVariable &&
+    weather.windDirDeg !== null &&
+    weather.windSpeedKt !== null &&
+    weather.windSpeedKt >= 6
+  ) {
     if (weather.windDirDeg >= 25 && weather.windDirDeg <= 145) {
       return 'EAST';
     }

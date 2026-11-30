@@ -16,7 +16,8 @@ export type FlightPhase =
   | 'APPROACH'
   | 'FINAL'
   | 'LANDING'
-  | 'TAXI_IN';
+  | 'TAXI_IN'
+  | 'OVERFLIGHT';
 
 export type LiveryId =
   | 'airfrance'
@@ -82,21 +83,24 @@ export interface MetarData {
 }
 
 export interface ParsedWeather {
+  loaded: boolean;
+  error: string | null;
   rawOb: string;
   windDirDeg: number | null;
   windVariable: boolean;
-  windSpeedKt: number;
+  windSpeedKt: number | null;
   windGustKt: number | null;
-  tempC: number;
-  dewpointC: number;
-  qnhHpa: number;
-  visibilityM: number;
-  condition: 'clear' | 'clouds' | 'mist' | 'fog' | 'rain' | 'snow' | 'storm';
+  tempC: number | null;
+  dewpointC: number | null;
+  qnhHpa: number | null;
+  visibilityM: number | null;
+  condition: 'clear' | 'clouds' | 'mist' | 'fog' | 'rain' | 'snow' | 'storm' | null;
   ceilingFt: number | null;
-  flightCategory: string;
-  reportTimeLabel: string;
-  atisLetter: string;
-  atisLines: string[];
+  cloudsSummary: string | null;
+  wxLabel: string | null;
+  flightCategory: string | null;
+  reportTimeLabel: string | null;
+  metarLines: string[];
 }
 
 export type RunwayConfigMode = 'WEST' | 'EAST';

@@ -65,7 +65,7 @@ export function TvOverlay({ focusedAircraft, onExitTv }: TvOverlayProps) {
                 </span>
               )}
               <span className="font-mono-num text-[11px]">
-                RWY {focusedAircraft.assignedRunway} ·{' '}
+                {focusedAircraft.assignedRunway ? `RWY ${focusedAircraft.assignedRunway} · ` : ''}
                 {focusedAircraft.onGround
                   ? 'SOL'
                   : `${Math.round(focusedAircraft.altitudeFt)} ft`}{' '}
@@ -74,8 +74,11 @@ export function TvOverlay({ focusedAircraft, onExitTv }: TvOverlayProps) {
             </>
           ) : (
             <span className={`font-mono-num text-xs ${muted}`}>
-              LFPG {runwayConfig} OPS · {weather.windDirDeg ?? 250}°/{weather.windSpeedKt}KT · QNH{' '}
-              {weather.qnhHpa}
+              LFPG {runwayConfig} OPS
+              {weather.loaded && weather.windSpeedKt != null
+                ? ` · ${weather.windDirDeg ?? 'VRB'}°/${weather.windSpeedKt}KT`
+                : ''}
+              {weather.loaded && weather.qnhHpa != null ? ` · QNH ${weather.qnhHpa}` : ''}
             </span>
           )}
         </div>

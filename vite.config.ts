@@ -40,7 +40,7 @@ function lfpgApiProxyPlugin(): Plugin {
 
     middlewares.use('/api/metar', async (_req, res) => {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=60');
+      res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=120');
       try {
         const metar = await getLiveMetar();
         res.statusCode = 200;

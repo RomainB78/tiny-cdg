@@ -1,12 +1,11 @@
 import type { AirportData, RunwaySpec } from '../types/airport';
 import type {
-  ClearanceMessage,
   FlightPhase,
   RunwayConfigMode,
   TrackedAircraft,
 } from '../types/traffic';
 import { classifyAircraftType, resolveCarrier } from './airlineData';
-import { generateClearanceForTransition, lerpAngle, normalizeAngle } from './kinematics';
+import { lerpAngle, normalizeAngle } from './kinematics';
 import {
   findNearestGraphNode,
   findTaxiPath,
@@ -323,8 +322,6 @@ export class DemoTrafficEngine {
   private transitionAgent(
     agent: DemoAgent,
     newPhase: FlightPhase,
-    parisTimeStr: string,
-    clearances: ClearanceMessage[],
   ) {
     const prev = agent.track.phase;
     if (prev === newPhase) return;
@@ -348,17 +345,12 @@ export class DemoTrafficEngine {
     } else {
       agent.track.predictedPath = route.points;
     }
-
-    const msg = generateClearanceForTransition(agent.track, prev, parisTimeStr);
-    if (msg) clearances.push(msg);
   }
 
   public step(
     dtSec: number,
-    parisTimeStr: string,
-  ): { tracks: Map<string, TrackedAircraft>; newClearances: ClearanceMessage[] } {
+  ): Map<string, TrackedAircraft> {
     const out = new Map<string, TrackedAircraft>();
-    const newClearances: ClearanceMessage[] = [];
     const now = performance.now();
 
     for (const agent of this.agents) {
@@ -374,7 +366,7 @@ export class DemoTrafficEngine {
           t.onGround = true;
           t.altitudeFt = 392;
           if (agent.timerSec > 10) {
-            this.transitionAgent(agent, 'PUSHBACK', parisTimeStr, newClearances);
+            this.transitionAgent(agent, 'PUSHBACK');
           }
           break;
         }
@@ -393,7 +385,7 @@ export class DemoTrafficEngine {
               this.config === 'WEST'
                 ? agent.takeoffRunway.eastDesignator
                 : agent.takeoffRunway.westDesignator;
-            this.transitionAgent(agent, 'TAXI_OUT', parisTimeStr, newClearances);
+            this.transitionAgent(agent, 'TAXI_OUT');
           }
           break;
         }
@@ -422,9 +414,9 @@ export class DemoTrafficEngine {
           } else if (t.phase === 'TAXI_OUT') {
             t.x = tkfGeo.entryX;
             t.y = tkfGeo.entryY;
-            this.transitionAgent(agent, 'LINEUP', parisTimeStr, newClearances);
+            this.transitionAgent(agent, 'LINEUP');
           } else {
-            this.transitionAgent(agent, 'PARKED', parisTimeStr, newClearances);
+            this.transitionAgent(agent, 'PARKED');
           }
           break;
         }
@@ -437,7 +429,7 @@ export class DemoTrafficEngine {
           t.y += (tkfGeo.entryY - t.y) * (1 - Math.exp(-dtSec * 2));
           if (agent.timerSec > 4.2) {
             agent.runwayDistM = 0;
-            this.transitionAgent(agent, 'TAKEOFF', parisTimeStr, newClearances);
+            this.transitionAgent(agent, 'TAKEOFF');
           }
           break;
         }
@@ -457,7 +449,7 @@ export class DemoTrafficEngine {
             t.altitudeFt += (2200 / 60) * dtSec;
           }
           if (t.altitudeFt > 1100) {
-            this.transitionAgent(agent, 'CLIMB', parisTimeStr, newClearances);
+            this.transitionAgent(agent, 'CLIMB');
           }
           break;
         }
@@ -467,7 +459,6 @@ export class DemoTrafficEngine {
           t.groundSpeedKt = Math.min(245, t.groundSpeedKt + 8 * dtSec);
           t.verticalRateFpm = 2400;
           t.altitudeFt += (2400 / 60) * dtSec;
-          // Gentle departure turn after 2000 ft
           const turnOffset = t.altitudeFt > 2200 ? (agent.cfg.doublet === 'north' ? 22 : -22) : 0;
           t.heading = lerpAngle(t.heading, tkfGeo.heading + turnOffset, 1 - Math.exp(-dtSec * 0.6));
           const rad = (t.heading * Math.PI) / 180;
@@ -475,7 +466,6 @@ export class DemoTrafficEngine {
           t.x += Math.sin(rad) * speedMps * dtSec;
           t.y -= Math.cos(rad) * speedMps * dtSec;
           if (Math.hypot(t.x, t.y) > 9500) {
-            // Respawn seamlessly on outer arrival approach
             const arrRad = (landGeo.heading * Math.PI) / 180;
             const spawnDist = 8800;
             t.x = landGeo.entryX - Math.sin(arrRad) * spawnDist;
@@ -488,7 +478,7 @@ export class DemoTrafficEngine {
               this.config === 'WEST'
                 ? agent.landingRunway.eastDesignator
                 : agent.landingRunway.westDesignator;
-            this.transitionAgent(agent, 'APPROACH', parisTimeStr, newClearances);
+            this.transitionAgent(agent, 'APPROACH');
           }
           break;
         }
@@ -510,7 +500,7 @@ export class DemoTrafficEngine {
           t.verticalRateFpm = -720;
 
           if (t.phase === 'APPROACH' && distToThr < 4200) {
-            this.transitionAgent(agent, 'FINAL', parisTimeStr, newClearances);
+            this.transitionAgent(agent, 'FINAL');
           }
           if (distToThr < 320) {
             t.touchdownAtMs = now;
@@ -518,7 +508,7 @@ export class DemoTrafficEngine {
             t.altitudeFt = 392;
             t.verticalRateFpm = 0;
             agent.runwayDistM = 0;
-            this.transitionAgent(agent, 'LANDING', parisTimeStr, newClearances);
+            this.transitionAgent(agent, 'LANDING');
           }
           break;
         }
@@ -540,7 +530,7 @@ export class DemoTrafficEngine {
             const res = this.buildTaxiWaypoints(t.x, t.y, termNode.x, termNode.y);
             agent.waypoints = res.points;
             agent.waypointIdx = 0;
-            this.transitionAgent(agent, 'TAXI_IN', parisTimeStr, newClearances);
+            this.transitionAgent(agent, 'TAXI_IN');
           }
           break;
         }
@@ -555,6 +545,6 @@ export class DemoTrafficEngine {
       out.set(t.hex, t);
     }
 
-    return { tracks: out, newClearances };
+    return out;
   }
 }

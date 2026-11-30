@@ -258,6 +258,14 @@ const EXTRA_AIRLINES: Record<string, { name: string; zone: string }> = {
   AMX: { name: 'Aeroméxico', zone: 'T2E' },
   UPS: { name: 'UPS Airlines', zone: 'CARGO' },
   GTI: { name: 'Atlas Air', zone: 'CARGO' },
+  RYR: { name: 'Ryanair', zone: 'T3' },
+  KQA: { name: 'Kenya Airways', zone: 'T2E' },
+  TVS: { name: 'Smartwings', zone: 'T3' },
+  AEA: { name: 'Air Europa', zone: 'T2F' },
+  WZZ: { name: 'Wizz Air', zone: 'T3' },
+  NJE: { name: 'NetJets Europe', zone: 'T3' },
+  VJT: { name: 'VistaJet', zone: 'T3' },
+  AFR: { name: 'Air France', zone: 'T2E' },
 };
 
 export function resolveCarrier(callsign: string, category: AircraftCategory, icaoType: string): {
@@ -303,8 +311,8 @@ export function resolveCarrier(callsign: string, category: AircraftCategory, ica
 
   return {
     livery: 'neutral',
-    airlineName: prefix ? `Opérateur ${prefix}` : 'Aviation Civile',
-    airlineIcao: prefix || 'UNK',
+    airlineName: prefix ? `Indicatif ${prefix}` : 'Appareil ADS-B',
+    airlineIcao: prefix || '—',
     terminalZone: category === 'CARGO' ? 'CARGO' : 'T2A/2C',
   };
 }

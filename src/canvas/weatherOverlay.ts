@@ -92,11 +92,11 @@ export class WeatherEffectsLayer {
   ) {
     // Wind drifts FROM windDirDeg TO (windDirDeg + 180)
     const dirToRad = ((((weather.windDirDeg ?? 250) + 180) % 360) * Math.PI) / 180;
-    const speedMps = Math.max(2, weather.windSpeedKt * 0.514444) * 3.5;
+    const speedMps = Math.max(2, (weather.windSpeedKt ?? 5) * 0.514444) * 3.5;
     const vx = Math.sin(dirToRad) * speedMps;
     const vy = -Math.cos(dirToRad) * speedMps;
 
-    const showClouds = weather.condition !== 'clear' || weather.ceilingFt !== null;
+    const showClouds = (weather.condition != null && weather.condition !== 'clear') || weather.ceilingFt !== null;
     const cloudTint = nightMix > 0.5 ? 0x334155 : 0xffffff;
     const cloudOpacityScale =
       weather.condition === 'clouds' || weather.condition === 'rain' || weather.condition === 'storm'
@@ -119,8 +119,9 @@ export class WeatherEffectsLayer {
     }
 
     // Fog / Mist banks when visibility < 1500m or FG / BR reported
-    const isFog = weather.condition === 'fog' || weather.visibilityM < 1500;
-    const isMist = weather.condition === 'mist' || weather.visibilityM < 4500;
+    const vis = weather.visibilityM ?? 10000;
+    const isFog = weather.condition === 'fog' || vis < 1500;
+    const isMist = weather.condition === 'mist' || vis < 4500;
     const fogStrength = isFog ? 0.62 : isMist ? 0.24 : 0;
 
     for (const f of this.fogBanks) {
@@ -142,7 +143,7 @@ export class WeatherEffectsLayer {
     this.precipG.clear();
     if (weather.condition === 'rain' || weather.condition === 'storm' || weather.condition === 'snow') {
       const isSnow = weather.condition === 'snow';
-      const windPush = Math.sin(dirToRad) * Math.min(180, weather.windSpeedKt * 8);
+      const windPush = Math.sin(dirToRad) * Math.min(180, (weather.windSpeedKt ?? 5) * 8);
       for (const d of this.drops) {
         const s = isSnow ? d.speed * 0.22 : d.speed;
         d.y += s * dtSec;

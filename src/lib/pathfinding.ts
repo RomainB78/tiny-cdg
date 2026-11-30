@@ -307,7 +307,7 @@ export function predictGroundRoute(
     return {
       points: path.points,
       taxiwayNames: path.taxiwayNames.slice(0, 6),
-      targetLabel: `Point d'attente RWY ${thr.designator}`,
+      targetLabel: `Trajet estimé · RWY ${thr.designator}`,
       assignedRunway: thr.designator,
     };
   }
@@ -319,7 +319,7 @@ export function predictGroundRoute(
     return {
       points: path.points,
       taxiwayNames: path.taxiwayNames.slice(0, 6),
-      targetLabel: `Poste ${terminalZone}`,
+      targetLabel: `Trajet estimé · Zone ${terminalZone}`,
       assignedRunway: preferNorth
         ? config === 'WEST'
           ? '27R'

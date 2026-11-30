@@ -1,6 +1,5 @@
 import type { AirportData } from '../types/airport';
 import type {
-  ClearanceMessage,
   FlightPhase,
   RawAdsbAircraft,
   RunwayConfigMode,
@@ -16,6 +15,8 @@ import {
 } from './pathfinding';
 
 const KNOTS_TO_MPS = 0.514444;
+// Keep tracked aircraft across brief ADS-B/MLAT blind spots on CDG aprons/taxiways
+const STALE_GRACE_MS = 75_000;
 
 export function latLonToMeters(
   lat: number,
@@ -57,7 +58,7 @@ function isNearRunwayAxis(
     const relY = y - rwy.start[1];
     const along = relX * ux + relY * uy;
     const cross = Math.abs(-relX * uy + relY * ux);
-    if (along >= -150 && along <= len + 150 && cross <= rwy.width * 0.9 + 25) {
+    if (along >= -200 && along <= len + 200 && cross <= rwy.width * 0.9 + 30) {
       return {
         onRunway: true,
         role: rwy.role,
@@ -79,9 +80,14 @@ export function inferFlightPhase(
 ): FlightPhase {
   const onGround =
     raw.alt_baro === 'ground' ||
-    (typeof raw.alt_baro === 'number' && raw.alt_baro <= 420 && (raw.gs ?? 0) < 42);
-  const altFt = raw.alt_baro === 'ground' ? 390 : typeof raw.alt_baro === 'number' ? raw.alt_baro : 390;
-  const aglFt = Math.max(0, altFt - 392); // LFPG elevation ~392 ft
+    (typeof raw.alt_baro === 'number' && raw.alt_baro <= 430 && (raw.gs ?? 0) < 42);
+  const altFt =
+    raw.alt_baro === 'ground'
+      ? 392
+      : typeof raw.alt_baro === 'number'
+        ? raw.alt_baro
+        : 392;
+  const aglFt = Math.max(0, altFt - 392);
   const gs = raw.gs ?? 0;
   const vrate = raw.baro_rate ?? raw.geom_rate ?? 0;
   const activeAxisHdg = config === 'WEST' ? 265 : 85;
@@ -98,94 +104,45 @@ export function inferFlightPhase(
       if (alignedWithRunway && rwyCheck.role === 'takeoff') return 'LINEUP';
     }
     if (gs < 7 && prevTrack && (prevTrack.phase === 'PARKED' || prevTrack.phase === 'PUSHBACK')) {
-      // Detect pushback if track opposite to true_heading
       const trueHdg = raw.true_heading ?? raw.mag_heading;
-      if (typeof trueHdg === 'number' && typeof raw.track === 'number' && angleDiff(trueHdg, raw.track) > 120) {
+      if (
+        typeof trueHdg === 'number' &&
+        typeof raw.track === 'number' &&
+        angleDiff(trueHdg, raw.track) > 120
+      ) {
         return 'PUSHBACK';
       }
     }
-    if (
-      prevTrack &&
-      (prevTrack.phase === 'LANDING' || prevTrack.phase === 'TAXI_IN')
-    ) {
+    if (prevTrack && (prevTrack.phase === 'LANDING' || prevTrack.phase === 'TAXI_IN')) {
       return 'TAXI_IN';
     }
-    if (prevTrack && (prevTrack.phase === 'LINEUP' || prevTrack.phase === 'TAXI_OUT' || prevTrack.phase === 'PUSHBACK')) {
+    if (
+      prevTrack &&
+      (prevTrack.phase === 'LINEUP' ||
+        prevTrack.phase === 'TAXI_OUT' ||
+        prevTrack.phase === 'PUSHBACK')
+    ) {
       return 'TAXI_OUT';
     }
-    // Heuristic: on outer runway side heading toward terminal = TAXI_IN; else TAXI_OUT
-    const movingTowardCenter = x * (x > 0 ? -1 : 1) !== 0 && Math.abs(y) > 950;
-    return movingTowardCenter ? 'TAXI_IN' : 'TAXI_OUT';
+    return Math.abs(y) > 950 ? 'TAXI_IN' : 'TAXI_OUT';
   }
 
-  // Airborne
+  // High-altitude en-route traffic overflying the 25 NM circle
+  if (aglFt > 14000 && Math.abs(vrate) < 500) {
+    return 'OVERFLIGHT';
+  }
+
   if (vrate > 350 || (aglFt > 50 && gs > 125 && prevTrack?.phase === 'TAKEOFF')) {
     if (aglFt < 1200 && rwyCheck.onRunway) return 'TAKEOFF';
     return 'CLIMB';
   }
-  if (aglFt < 1800 && alignedWithRunway) {
+  if (aglFt < 2400 && alignedWithRunway && Math.abs(x) < 15000 && Math.abs(y) < 4000) {
     return 'FINAL';
   }
-  if (vrate < -250 || aglFt < 6500) {
+  if (vrate < -250 || aglFt < 8500) {
     return 'APPROACH';
   }
   return vrate >= 0 ? 'CLIMB' : 'APPROACH';
-}
-
-export function generateClearanceForTransition(
-  track: TrackedAircraft,
-  prevPhase: FlightPhase | undefined,
-  parisTimeStr: string,
-): ClearanceMessage | null {
-  if (prevPhase === track.phase) return null;
-  const rwy = track.assignedRunway || '26R';
-  const via =
-    track.taxiwayRouteNames.length > 0
-      ? ` via ${track.taxiwayRouteNames.slice(0, 3).join(', ')}`
-      : '';
-  const hhmm = parisTimeStr.slice(0, 5);
-
-  let station: 'SOL' | 'TWR' = 'SOL';
-  let text = '';
-
-  switch (track.phase) {
-    case 'PUSHBACK':
-      station = 'SOL';
-      text = `${track.callsign}, pushback & start approved, face ${rwy.startsWith('2') ? 'West' : 'East'}`;
-      break;
-    case 'TAXI_OUT':
-      station = 'SOL';
-      text = `${track.callsign}, taxi holding point RWY ${rwy}${via}`;
-      break;
-    case 'LINEUP':
-      station = 'TWR';
-      text = `${track.callsign}, line up and wait RWY ${rwy}`;
-      break;
-    case 'TAKEOFF':
-      station = 'TWR';
-      text = `${track.callsign}, wind surface, RWY ${rwy} cleared for takeoff`;
-      break;
-    case 'FINAL':
-      station = 'TWR';
-      text = `${track.callsign}, cleared to land RWY ${rwy}`;
-      break;
-    case 'TAXI_IN':
-      station = 'SOL';
-      text = `${track.callsign}, vacate runway, taxi stand ${track.terminalZone}${via}`;
-      break;
-    default:
-      return null;
-  }
-
-  return {
-    id: `${track.hex}-${track.phase}-${Date.now()}`,
-    timestamp: hhmm,
-    callsign: track.callsign,
-    hex: track.hex,
-    station,
-    text,
-    phase: track.phase,
-  };
 }
 
 export function ingestLiveSnapshot(
@@ -194,36 +151,51 @@ export function ingestLiveSnapshot(
   airport: AirportData,
   graph: TaxiwayGraph,
   config: RunwayConfigMode,
-  parisTimeStr: string,
-): { tracks: Map<string, TrackedAircraft>; newClearances: ClearanceMessage[] } {
+): Map<string, TrackedAircraft> {
   const now = performance.now();
   const next = new Map<string, TrackedAircraft>();
-  const newClearances: ClearanceMessage[] = [];
+  const seenInSnapshot = new Set<string>();
 
   for (const raw of rawList) {
     if (typeof raw.lat !== 'number' || typeof raw.lon !== 'number') continue;
-    if ((raw.seen_pos ?? 0) > 45) continue;
-
-    const [rawX, rawY] = latLonToMeters(raw.lat, raw.lon, airport);
-    // Keep within ~18 km around LFPG
-    if (Math.abs(rawX) > 16000 || Math.abs(rawY) > 12000) continue;
-
-    const prev = existing.get(raw.hex);
-    const callsign = (raw.flight ?? '').trim() || raw.r || raw.hex.toUpperCase();
-    const icaoType = (raw.t ?? '').trim().toUpperCase() || 'A320';
-    const category = classifyAircraftType(icaoType, raw.category, callsign);
-    const carrier = resolveCarrier(callsign, category, icaoType);
-
-    const onGround =
+    const isGroundReport =
       raw.alt_baro === 'ground' ||
       (typeof raw.alt_baro === 'number' && raw.alt_baro <= 430 && (raw.gs ?? 0) < 42);
+    const maxSeenPos = isGroundReport ? 240 : 120;
+    if ((raw.seen_pos ?? 0) > maxSeenPos) continue;
+
+    const [rawX, rawY] = latLonToMeters(raw.lat, raw.lon, airport);
+    if (Math.abs(rawX) > 48000 || Math.abs(rawY) > 42000) continue;
+
+    const hex = raw.hex.trim().toLowerCase();
+    seenInSnapshot.add(hex);
+    const prev = existing.get(hex);
+
+    const callsign = (raw.flight ?? '').trim() || prev?.callsign || raw.r || hex.toUpperCase();
+    const icaoType =
+      (raw.t ?? '').trim().toUpperCase() ||
+      (prev?.icaoType && prev.icaoType !== '—' ? prev.icaoType : '—');
+    const registration =
+      (raw.r ?? '').trim() ||
+      (prev?.registration && prev.registration !== '—' ? prev.registration : '—');
+    const typeDescription =
+      (raw.desc ?? '').trim() ||
+      (prev?.typeDescription && prev.typeDescription !== '—'
+        ? prev.typeDescription
+        : icaoType !== '—'
+          ? icaoType
+          : 'Appareil ADS-B');
+
+    const category = classifyAircraftType(icaoType === '—' ? '' : icaoType, raw.category, callsign);
+    const carrier = resolveCarrier(callsign, category, icaoType);
+
     const altFt =
       raw.alt_baro === 'ground'
         ? 392
         : typeof raw.alt_baro === 'number'
           ? raw.alt_baro
-          : 392;
-    const gsKt = Math.max(0, raw.gs ?? 0);
+          : prev?.altitudeFt ?? 392;
+    const gsKt = Math.max(0, raw.gs ?? prev?.groundSpeedKt ?? 0);
     const vrate = raw.baro_rate ?? raw.geom_rate ?? 0;
 
     let heading =
@@ -234,28 +206,34 @@ export function ingestLiveSnapshot(
       (config === 'WEST' ? 265 : 85);
     heading = normalizeAngle(heading);
 
-    // Soft taxiway snap when on ground and below high-speed runway roll
     let targetX = rawX;
     let targetY = rawY;
-    if (onGround && gsKt < 45) {
+    if (isGroundReport && gsKt < 45 && Math.abs(rawX) < 5500 && Math.abs(rawY) < 3000) {
       const snapped = snapPointToTaxiway(rawX, rawY, graph, 38);
       if (snapped) {
-        // Blend smoothly onto taxiway centerline
         targetX = rawX * 0.25 + snapped.x * 0.75;
         targetY = rawY * 0.25 + snapped.y * 0.75;
       }
     }
 
     const phase = inferFlightPhase(raw, targetX, targetY, heading, airport, config, prev);
-    const route = predictGroundRoute(
-      targetX,
-      targetY,
-      phase,
-      carrier.terminalZone,
-      airport,
-      graph,
-      config,
-    );
+
+    // Only compute ground path / runway assignment when genuinely operating on/for LFPG
+    const isLocalCdgOp =
+      phase !== 'OVERFLIGHT' &&
+      (isGroundReport || (altFt < 7500 && Math.hypot(targetX, targetY) < 22000));
+
+    const route = isLocalCdgOp && phase !== 'PARKED'
+      ? predictGroundRoute(
+          targetX,
+          targetY,
+          phase,
+          carrier.terminalZone,
+          airport,
+          graph,
+          config,
+        )
+      : { points: [], taxiwayNames: [], targetLabel: '', assignedRunway: '' };
 
     const trackCourse = typeof raw.track === 'number' ? raw.track : heading;
     const speedMps = gsKt * KNOTS_TO_MPS;
@@ -265,15 +243,15 @@ export function ingestLiveSnapshot(
     const justTouchedDown =
       prev &&
       !prev.onGround &&
-      onGround &&
+      isGroundReport &&
       (prev.phase === 'FINAL' || phase === 'LANDING');
 
     const track: TrackedAircraft = {
-      hex: raw.hex,
+      hex,
       callsign,
-      registration: (raw.r ?? '').trim() || '—',
+      registration,
       icaoType,
-      typeDescription: raw.desc ?? icaoType,
+      typeDescription,
       category,
       livery: carrier.livery,
       airlineName: carrier.airlineName,
@@ -294,7 +272,7 @@ export function ingestLiveSnapshot(
       groundSpeedKt: prev ? prev.groundSpeedKt : gsKt,
       targetGroundSpeedKt: gsKt,
       verticalRateFpm: vrate,
-      onGround,
+      onGround: isGroundReport,
       predictedPath: route.points,
       taxiwayRouteNames: route.taxiwayNames,
       routeTargetLabel: route.targetLabel,
@@ -304,15 +282,18 @@ export function ingestLiveSnapshot(
       isDemo: false,
     };
 
-    if (prev && prev.phase !== track.phase) {
-      const msg = generateClearanceForTransition(track, prev.phase, parisTimeStr);
-      if (msg) newClearances.push(msg);
-    }
-
-    next.set(track.hex, track);
+    next.set(hex, track);
   }
 
-  return { tracks: next, newClearances };
+  // Retain recently observed aircraft for STALE_GRACE_MS so brief ADS-B dropouts never vanish
+  for (const [hex, prev] of existing.entries()) {
+    if (seenInSnapshot.has(hex) || prev.isDemo) continue;
+    if (now - prev.lastUpdatedMs <= STALE_GRACE_MS) {
+      next.set(hex, prev);
+    }
+  }
+
+  return next;
 }
 
 export function stepLiveKinematics(
@@ -325,7 +306,6 @@ export function stepLiveKinematics(
   const altAlpha = 1 - Math.exp(-dtSec * 3.0);
 
   for (const t of tracks.values()) {
-    // Advance target gently via dead-reckoning capped at 4s since last snapshot
     const ageSec = Math.min(4.0, (performance.now() - t.lastUpdatedMs) / 1000);
     let drX = t.targetX + t.vx * dtSec;
     let drY = t.targetY + t.vy * dtSec;

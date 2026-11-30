@@ -152,13 +152,15 @@ export function FlightInspector() {
             </span>
             <span className={`truncate text-[11px] ${muted}`}>{ac.typeDescription}</span>
           </div>
-          <span
-            className={`shrink-0 rounded-md px-2 py-0.5 font-mono-num text-[10.5px] font-semibold ${
-              isNight ? 'bg-sky-500/20 text-sky-300' : 'bg-sky-500/12 text-sky-700'
-            }`}
-          >
-            RWY {ac.assignedRunway}
-          </span>
+          {ac.assignedRunway ? (
+            <span
+              className={`shrink-0 rounded-md px-2 py-0.5 font-mono-num text-[10.5px] font-semibold ${
+                isNight ? 'bg-sky-500/20 text-sky-300' : 'bg-sky-500/12 text-sky-700'
+              }`}
+            >
+              RWY {ac.assignedRunway}
+            </span>
+          ) : null}
         </div>
 
         {/* Live Telemetry Grid */}

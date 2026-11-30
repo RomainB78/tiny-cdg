@@ -39,6 +39,13 @@ export function getPhaseBadgeStyle(phase: FlightPhase, isNight: boolean): {
           ? 'bg-sky-500/20 text-sky-300 border-sky-400/30'
           : 'bg-sky-500/12 text-sky-700 border-sky-600/25',
       };
+    case 'OVERFLIGHT':
+      return {
+        label: 'SURVOL',
+        cls: isNight
+          ? 'bg-slate-600/30 text-slate-300 border-slate-500/30'
+          : 'bg-slate-500/10 text-slate-700 border-slate-500/20',
+      };
     case 'TAXI_OUT':
     case 'TAXI_IN':
     case 'PUSHBACK':

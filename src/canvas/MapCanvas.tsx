@@ -317,8 +317,9 @@ export function MapCanvas({ isTvMode, onTvFocusChange }: MapCanvasProps) {
       let trafficAbort: AbortController | null = null;
       let metarAbort: AbortController | null = null;
       let trafficInFlight = false;
+      let consecutiveTrafficErrors = 0;
 
-      // Live traffic polling (every 2.5s)
+      // Live traffic polling (every 2.5s) — merges adsb.fi + adsb.lol + OpenSky
       const pollTraffic = async () => {
         if (destroyed || trafficInFlight) return;
         const st = useAppStore.getState();
@@ -332,50 +333,54 @@ export function MapCanvas({ isTvMode, onTvFocusChange }: MapCanvasProps) {
           const data = (await res.json()) as { source?: string; ac?: RawAdsbAircraft[] };
           if (destroyed) return;
           if (!Array.isArray(data.ac)) throw new Error('Invalid ADS-B payload');
+          consecutiveTrafficErrors = 0;
           rawSnapshotsRef.current = data.ac;
-          st.setLiveFeedSource(data.source || 'adsb.fi');
+          st.setLiveFeedStatus(data.source || 'adsb.fi', null);
 
           const newConfig = detectRunwayConfig(st.weather, data.ac);
           if (newConfig !== st.runwayConfig) {
-            const updatedWeather = parseMetarAndAtis(lastMetarRef.current, newConfig);
-            st.setWeatherAndConfig(updatedWeather, newConfig);
+            if (lastMetarRef.current) {
+              const updatedWeather = parseMetarAndAtis(lastMetarRef.current, newConfig);
+              st.setWeatherAndConfig(updatedWeather, newConfig);
+            } else {
+              st.setWeatherAndConfig(st.weather, newConfig);
+            }
             sceneLayers?.rebuildConfigLights(newConfig);
             demoEngine?.setRunwayConfig(newConfig);
           }
 
-          const ingested = ingestLiveSnapshot(
+          tracksRef.current = ingestLiveSnapshot(
             data.ac,
             tracksRef.current,
             airport,
             graph,
             newConfig,
-            st.solar.parisTimeStr,
           );
-          tracksRef.current = ingested.tracks;
-          if (ingested.newClearances.length > 0) {
-            st.addClearances(ingested.newClearances);
-          }
         } catch (err) {
           if (destroyed || (err instanceof DOMException && err.name === 'AbortError')) return;
-          // Automatic clean fallback to realistic Demo wave if offline or rate-limited
-          useAppStore
-            .getState()
-            .setTrafficMode('demo', 'Flux ADS-B hors-ligne — bascule automatique Démo');
+          consecutiveTrafficErrors += 1;
+          if (consecutiveTrafficErrors >= 3) {
+            useAppStore
+              .getState()
+              .setLiveFeedStatus(st.liveFeedSource, 'Flux ADS-B temporairement indisponible — nouvel essai…');
+          }
         } finally {
           trafficInFlight = false;
         }
       };
 
-      // METAR polling (every 5 minutes)
+      // METAR polling (immediate + retry every 10s until loaded, then every 60s)
       const pollMetar = async () => {
         if (destroyed) return;
         metarAbort?.abort();
         metarAbort = new AbortController();
         try {
           const res = await fetch('/api/metar', { signal: metarAbort.signal });
-          if (destroyed || !res.ok) return;
+          if (destroyed) return;
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const data = (await res.json()) as MetarData;
           if (destroyed) return;
+          if (!data.rawOb) throw new Error('METAR brut absent');
           lastMetarRef.current = data;
           const st = useAppStore.getState();
           const tmpWeather = parseMetarAndAtis(data, st.runwayConfig);
@@ -384,15 +389,27 @@ export function MapCanvas({ isTvMode, onTvFocusChange }: MapCanvasProps) {
           st.setWeatherAndConfig(finalWeather, cfg);
           sceneLayers?.rebuildConfigLights(cfg);
           demoEngine?.setRunwayConfig(cfg);
-        } catch {
-          // Keep current weather quietly
+        } catch (err) {
+          if (destroyed || (err instanceof DOMException && err.name === 'AbortError')) return;
+          useAppStore
+            .getState()
+            .setWeatherError(err instanceof Error ? err.message : 'Erreur METAR');
         }
       };
 
       void pollMetar();
       void pollTraffic();
       const trafficTimer = window.setInterval(pollTraffic, 2500);
-      const metarTimer = window.setInterval(pollMetar, 5 * 60 * 1000);
+      let lastMetarCheckMs = performance.now();
+      const metarTimer = window.setInterval(() => {
+        const now = performance.now();
+        const loaded = useAppStore.getState().weather.loaded;
+        const interval = loaded ? 60_000 : 10_000;
+        if (now - lastMetarCheckMs >= interval) {
+          lastMetarCheckMs = now;
+          void pollMetar();
+        }
+      }, 5000);
       const solarTimer = window.setInterval(() => {
         useAppStore.getState().refreshSolar();
       }, 10000);
@@ -430,11 +447,7 @@ export function MapCanvas({ isTvMode, onTvFocusChange }: MapCanvasProps) {
         // Advance simulation at 60 FPS
         if (st.trafficMode === 'demo') {
           demoEngine.setRunwayConfig(st.runwayConfig);
-          const stepRes = demoEngine.step(dtSec, st.solar.parisTimeStr);
-          tracksRef.current = stepRes.tracks;
-          if (stepRes.newClearances.length > 0) {
-            st.addClearances(stepRes.newClearances);
-          }
+          tracksRef.current = demoEngine.step(dtSec);
         } else {
           stepLiveKinematics(tracksRef.current, dtSec, graph);
         }
@@ -521,9 +534,9 @@ export function MapCanvas({ isTvMode, onTvFocusChange }: MapCanvasProps) {
           }
         }
 
-        // Clamp camera bounds gently around LFPG
-        cam.x = Math.max(-7500, Math.min(8500, cam.x));
-        cam.y = Math.max(-5500, Math.min(5500, cam.y));
+        // Clamp camera bounds gently around Paris / LFPG basin (covers 25 NM approaches)
+        cam.x = Math.max(-24000, Math.min(24000, cam.x));
+        cam.y = Math.max(-18000, Math.min(18000, cam.y));
         applyWorldTransform();
 
         // Sync aircraft sprites + touchdown smoke puffs
@@ -642,7 +655,7 @@ export function MapCanvas({ isTvMode, onTvFocusChange }: MapCanvasProps) {
         // Ground life (Follow-me, De-icing, Concorde, Spotters) & weather overlay
         groundLife.update(
           dtSec,
-          st.weather.tempC,
+          st.weather.loaded && st.weather.tempC != null ? st.weather.tempC : 10,
           cam.zoom,
           st.concordeSelected,
           tracksRef.current,
@@ -667,10 +680,7 @@ export function MapCanvas({ isTvMode, onTvFocusChange }: MapCanvasProps) {
           .filter((ac) => {
             if (isTvMode) return ac.hex === tvTargetHex || !ac.onGround;
             if (st.selectedHex === ac.hex) return true;
-            if (ac.phase === 'PARKED' && cam.zoom < 0.24) return false;
-            if (cam.zoom < 0.085 && ac.onGround && ac.phase !== 'TAKEOFF' && ac.phase !== 'LANDING') {
-              return false;
-            }
+            if (cam.zoom < 0.075 && ac.phase === 'PARKED') return false;
             return true;
           })
           .sort((a, b) => {
@@ -692,13 +702,14 @@ export function MapCanvas({ isTvMode, onTvFocusChange }: MapCanvasProps) {
           const dx = (ac.x - cam.x) * cam.zoom;
           const dy = (ac.y - cam.y) * cam.zoom;
           const sx = w * 0.5 + (dx * cosR - dy * sinR);
-          const sy = h * 0.5 + (dx * sinR + dy * cosR) - 24;
+          const sy = h * 0.5 + (dx * sinR + dy * cosR) - 30;
 
           const topSafe = isTvMode ? 52 : 68;
           const bottomSafe = isTvMode ? h - 70 : h - 42;
           if (sx < 46 || sx > w - 46 || sy < topSafe || sy > bottomSafe) continue;
 
-          const showMeta = cam.zoom >= 0.25 || ac.hex === st.selectedHex;
+          const hasType = ac.icaoType !== '' && ac.icaoType !== '—';
+          const showMeta = hasType && (cam.zoom >= 0.25 || ac.hex === st.selectedHex);
           const pillW = showMeta ? 98 : 66;
           const pillH = 19;
           const l = sx - pillW * 0.5;

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import { MapCanvas } from './canvas/MapCanvas';
-import { AtcFeed } from './components/AtcFeed';
 import { FlightInspector } from './components/FlightInspector';
 import { SpotterModal } from './components/SpotterModal';
 import { TopBar } from './components/TopBar';
@@ -96,7 +95,6 @@ export function App() {
       ) : (
         <>
           <TopBar onEnterTv={() => navigateTv(true)} />
-          <AtcFeed />
           <FlightInspector />
           <SpotterModal />
         </>

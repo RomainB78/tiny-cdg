@@ -1,7 +1,6 @@
 import { create } from 'zustand';
 import type { AirportData } from '../types/airport';
 import type {
-  ClearanceMessage,
   ParsedWeather,
   RunwayConfigMode,
   SpotterEntry,
@@ -9,7 +8,7 @@ import type {
   TrackedAircraft,
 } from '../types/traffic';
 import { SPOTTER_CATALOG } from '../lib/airlineData';
-import { parseMetarAndAtis } from '../lib/atis';
+import { createInitialWeatherState } from '../lib/atis';
 import { computeSolarState, type SolarState } from '../lib/astro';
 import type { TaxiwayGraph } from '../lib/pathfinding';
 
@@ -45,14 +44,13 @@ interface AppState {
   airport: AirportData | null;
   graph: TaxiwayGraph | null;
   trafficMode: 'live' | 'demo';
-  liveFallbackReason: string | null;
+  liveFeedError: string | null;
   liveFeedSource: string;
   themeOverride: ThemeOverride;
   solar: SolarState;
   runwayConfig: RunwayConfigMode;
   weather: ParsedWeather;
 
-  // Snapshot synced ~4Hz for HUD & inspector (canvas reads mutable ref at 60 FPS)
   aircraftList: TrackedAircraft[];
   airCount: number;
   groundCount: number;
@@ -61,8 +59,6 @@ interface AppState {
   lockedHex: string | null;
   concordeSelected: boolean;
 
-  clearances: ClearanceMessage[];
-  isAtcCollapsed: boolean;
   isAtisOpen: boolean;
   isCollectionOpen: boolean;
   cameraRotationLocked: boolean;
@@ -72,18 +68,17 @@ interface AppState {
   recentToast: SpotterEntry | null;
 
   setAirport: (airport: AirportData, graph: TaxiwayGraph) => void;
-  setTrafficMode: (mode: 'live' | 'demo', fallbackReason?: string | null) => void;
-  setLiveFeedSource: (source: string) => void;
+  setTrafficMode: (mode: 'live' | 'demo') => void;
+  setLiveFeedStatus: (source: string, error?: string | null) => void;
   cycleThemeOverride: () => void;
   refreshSolar: () => void;
   setWeatherAndConfig: (weather: ParsedWeather, config: RunwayConfigMode) => void;
+  setWeatherError: (err: string) => void;
   syncTrafficSnapshot: (list: TrackedAircraft[]) => void;
 
   selectAircraft: (hex: string | null) => void;
   toggleLockAircraft: (hex: string) => void;
   selectConcorde: (open: boolean) => void;
-  addClearances: (msgs: ClearanceMessage[]) => void;
-  toggleAtcCollapsed: () => void;
   setAtisOpen: (open: boolean) => void;
   setCollectionOpen: (open: boolean) => void;
   toggleRotationLock: () => void;
@@ -93,14 +88,14 @@ interface AppState {
 }
 
 const INITIAL_CONFIG: RunwayConfigMode = 'WEST';
-const INITIAL_WEATHER = parseMetarAndAtis(null, INITIAL_CONFIG);
+const INITIAL_WEATHER = createInitialWeatherState();
 
 export const useAppStore = create<AppState>((set, get) => ({
   airport: null,
   graph: null,
   trafficMode: 'live',
-  liveFallbackReason: null,
-  liveFeedSource: 'adsb.fi',
+  liveFeedError: null,
+  liveFeedSource: '',
   themeOverride: 'auto',
   solar: computeSolarState(new Date(), 'auto'),
   runwayConfig: INITIAL_CONFIG,
@@ -114,8 +109,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   lockedHex: null,
   concordeSelected: false,
 
-  clearances: [],
-  isAtcCollapsed: false,
   isAtisOpen: false,
   isCollectionOpen: false,
   cameraRotationLocked: true,
@@ -126,10 +119,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setAirport: (airport, graph) => set({ airport, graph }),
 
-  setTrafficMode: (mode, fallbackReason = null) =>
-    set({ trafficMode: mode, liveFallbackReason: fallbackReason }),
+  setTrafficMode: (mode) => set({ trafficMode: mode, liveFeedError: null }),
 
-  setLiveFeedSource: (liveFeedSource) => set({ liveFeedSource }),
+  setLiveFeedStatus: (liveFeedSource, liveFeedError = null) =>
+    set({ liveFeedSource, liveFeedError }),
 
   cycleThemeOverride: () => {
     const order: ThemeOverride[] = ['auto', 'day', 'night'];
@@ -147,6 +140,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setWeatherAndConfig: (weather, runwayConfig) => set({ weather, runwayConfig }),
+
+  setWeatherError: (err) =>
+    set((s) => ({
+      weather: s.weather.loaded ? { ...s.weather, error: err } : createInitialWeatherState(err),
+    })),
 
   syncTrafficSnapshot: (list) => {
     let air = 0;
@@ -216,14 +214,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     }));
   },
 
-  addClearances: (msgs) => {
-    if (msgs.length === 0) return;
-    set((s) => ({
-      clearances: [...msgs, ...s.clearances].slice(0, 28),
-    }));
-  },
-
-  toggleAtcCollapsed: () => set((s) => ({ isAtcCollapsed: !s.isAtcCollapsed })),
   setAtisOpen: (open) => set({ isAtisOpen: open, isCollectionOpen: false }),
   setCollectionOpen: (open) => set({ isCollectionOpen: open, isAtisOpen: false }),
   toggleRotationLock: () =>
