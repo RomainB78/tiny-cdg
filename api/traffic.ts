@@ -3,7 +3,7 @@ import { getLiveTraffic } from './_upstream.js';
 
 export default async function handler(_req: VercelRequest, res: VercelResponse) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 's-maxage=2, stale-while-revalidate=3');
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
   res.setHeader('Access-Control-Allow-Origin', '*');
 
   try {

@@ -39,6 +39,10 @@ export type LiveryId =
 export interface RawAdsbAircraft {
   hex: string;
   flight?: string;
+  iataFlight?: string;
+  airlineIcao?: string;
+  origin?: string;
+  dest?: string;
   r?: string;
   t?: string;
   desc?: string;
@@ -56,11 +60,14 @@ export interface RawAdsbAircraft {
   lon?: number;
   seen?: number;
   seen_pos?: number;
+  reportTsSec?: number;
+  source?: string;
 }
 
 export interface TrafficApiResponse {
   now: number;
   source: string;
+  sources?: string[];
   ac: RawAdsbAircraft[];
 }
 
@@ -108,6 +115,9 @@ export type RunwayConfigMode = 'WEST' | 'EAST';
 export interface TrackedAircraft {
   hex: string;
   callsign: string;
+  iataFlight?: string;
+  originIata?: string;
+  destIata?: string;
   registration: string;
   icaoType: string;
   typeDescription: string;
@@ -142,9 +152,10 @@ export interface TrackedAircraft {
   taxiwayRouteNames: string[];
   routeTargetLabel: string;
 
-  // Visual effect timers
+  // Visual effect timers & monotonic report timestamp
   touchdownAtMs: number;
   lastUpdatedMs: number;
+  lastReportTsSec: number;
   phaseSinceMs: number;
   isDemo: boolean;
 }

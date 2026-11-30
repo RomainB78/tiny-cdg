@@ -2,7 +2,7 @@ import type { MetarData, ParsedWeather, RawAdsbAircraft, RunwayConfigMode } from
 
 function parseVisibilityMeters(rawOb: string, visibMiles?: number | string): number | null {
   if (/\bCAVOK\b/.test(rawOb)) return 10000;
-  const m = rawOb.match(/\b(?:KT|MPS)\s+(?:[0-9]{3}V[0-9]{3}\s+)?([0-9]{4})\b/);
+  const m = rawOb.match(/(?:KT|MPS)\s+(?:[0-9]{3}V[0-9]{3}\s+)?([0-9]{4})\b/);
   if (m) {
     const val = Number(m[1]);
     if (!Number.isNaN(val)) return val === 9999 ? 10000 : val;

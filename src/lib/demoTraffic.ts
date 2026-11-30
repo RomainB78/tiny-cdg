@@ -301,6 +301,7 @@ export class DemoTrafficEngine {
         routeTargetLabel: route.targetLabel,
         touchdownAtMs: 0,
         lastUpdatedMs: now,
+        lastReportTsSec: now / 1000,
         phaseSinceMs: now,
         isDemo: true,
       };

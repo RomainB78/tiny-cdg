@@ -266,25 +266,36 @@ const EXTRA_AIRLINES: Record<string, { name: string; zone: string }> = {
   NJE: { name: 'NetJets Europe', zone: 'T3' },
   VJT: { name: 'VistaJet', zone: 'T3' },
   AFR: { name: 'Air France', zone: 'T2E' },
+  AIC: { name: 'Air India', zone: 'T2C' },
+  ASL: { name: 'Air Serbia', zone: 'T2B/2D' },
+  FBU: { name: 'French bee', zone: 'T2A/2C' },
+  CXA: { name: 'XiamenAir', zone: 'T2E' },
+  ETH: { name: 'Ethiopian Airlines', zone: 'T2A/2C' },
 };
 
-export function resolveCarrier(callsign: string, category: AircraftCategory, icaoType: string): {
+export function resolveCarrier(
+  callsign: string,
+  category: AircraftCategory,
+  icaoType: string,
+  airlineIcaoHint?: string,
+): {
   livery: LiveryId;
   airlineName: string;
   airlineIcao: string;
   terminalZone: string;
 } {
   const clean = callsign.trim().toUpperCase();
-  const prefix = clean.slice(0, 3);
+  const hint = (airlineIcaoHint ?? '').trim().toUpperCase();
+  const prefix = hint || clean.slice(0, 3);
 
   for (const entry of CALLSIGN_TO_LIVERY) {
-    if (clean.startsWith(entry.prefix)) {
+    if (prefix === entry.prefix || clean.startsWith(entry.prefix)) {
       const style = LIVERY_STYLES[entry.livery];
       let zone = entry.zone ?? style.defaultZone;
       if (entry.livery === 'airfrance') {
-        if (['E170', 'E175', 'E190', 'CRJ7', 'CRJ9', 'CRJX', 'AT76', 'BCS1', 'BCS3'].includes(icaoType) && clean.startsWith('HOP')) {
+        if (['E170', 'E175', 'E190', 'CRJ7', 'CRJ9', 'CRJX', 'AT76', 'BCS1', 'BCS3'].includes(icaoType) && (prefix === 'HOP' || clean.startsWith('HOP'))) {
           zone = 'T2G';
-        } else if (['A359', 'B77W', 'B772', 'B77L', 'B789', 'A332'].includes(icaoType)) {
+        } else if (['A359', 'A35K', 'B77W', 'B772', 'B77L', 'B789', 'A332'].includes(icaoType)) {
           zone = 'T2E';
         } else {
           zone = 'T2F';
@@ -317,15 +328,26 @@ export function resolveCarrier(callsign: string, category: AircraftCategory, ica
   };
 }
 
-export function classifyAircraftType(icaoTypeRaw?: string, categoryHint?: string, callsign?: string): AircraftCategory {
+export function classifyAircraftType(
+  icaoTypeRaw?: string,
+  categoryHint?: string,
+  callsign?: string,
+  airlineIcaoHint?: string,
+): AircraftCategory {
   const t = (icaoTypeRaw ?? '').trim().toUpperCase();
   const cs = (callsign ?? '').trim().toUpperCase();
+  const ah = (airlineIcaoHint ?? '').trim().toUpperCase();
 
   if (t === 'A388' || t === 'A380') return 'A380';
 
   if (
     ['B748', 'B744', 'B74F', 'B77F', 'B76F', 'B75F', 'A306', 'A310', 'MD11', 'A332F'].includes(t) ||
+    ah === 'FDX' ||
+    ah === 'BCS' ||
+    ah === 'UPS' ||
+    ah === 'FPO' ||
     cs.startsWith('FDX') ||
+    cs.startsWith('FX') ||
     cs.startsWith('BCS') ||
     cs.startsWith('DHK') ||
     cs.startsWith('DHL') ||

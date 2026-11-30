@@ -140,7 +140,7 @@ export function FlightInspector() {
           </button>
         </div>
 
-        {/* Aircraft model + runway */}
+        {/* Aircraft model + flight route + runway */}
         <div className="flex items-center justify-between gap-2 mb-3 text-xs">
           <div className="flex items-center gap-1.5 min-w-0">
             <span
@@ -150,7 +150,11 @@ export function FlightInspector() {
             >
               {ac.icaoType}
             </span>
-            <span className={`truncate text-[11px] ${muted}`}>{ac.typeDescription}</span>
+            <span className={`truncate text-[11px] ${muted}`}>
+              {ac.originIata && ac.destIata
+                ? `${ac.originIata} → ${ac.destIata}`
+                : ac.typeDescription}
+            </span>
           </div>
           {ac.assignedRunway ? (
             <span

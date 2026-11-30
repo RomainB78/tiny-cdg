@@ -330,7 +330,11 @@ export function MapCanvas({ isTvMode, onTvFocusChange }: MapCanvasProps) {
           const res = await fetch('/api/traffic', { signal: trafficAbort.signal });
           if (destroyed) return;
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const data = (await res.json()) as { source?: string; ac?: RawAdsbAircraft[] };
+          const data = (await res.json()) as {
+            now?: number;
+            source?: string;
+            ac?: RawAdsbAircraft[];
+          };
           if (destroyed) return;
           if (!Array.isArray(data.ac)) throw new Error('Invalid ADS-B payload');
           consecutiveTrafficErrors = 0;
@@ -355,6 +359,7 @@ export function MapCanvas({ isTvMode, onTvFocusChange }: MapCanvasProps) {
             airport,
             graph,
             newConfig,
+            typeof data.now === 'number' ? data.now : Date.now() / 1000,
           );
         } catch (err) {
           if (destroyed || (err instanceof DOMException && err.name === 'AbortError')) return;

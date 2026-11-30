@@ -19,7 +19,7 @@ function lfpgApiProxyPlugin(): Plugin {
   }) => {
     middlewares.use('/api/traffic', async (_req, res) => {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.setHeader('Cache-Control', 's-maxage=2, stale-while-revalidate=3');
+      res.setHeader('Cache-Control', 'no-store, max-age=0');
       try {
         const data = await getLiveTraffic();
         res.statusCode = 200;
