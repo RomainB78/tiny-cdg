@@ -1,0 +1,168 @@
+export type AircraftCategory =
+  | 'A380'
+  | 'WIDE_LONG'
+  | 'WIDE_MED'
+  | 'NARROW'
+  | 'REGIONAL'
+  | 'CARGO';
+
+export type FlightPhase =
+  | 'PARKED'
+  | 'PUSHBACK'
+  | 'TAXI_OUT'
+  | 'LINEUP'
+  | 'TAKEOFF'
+  | 'CLIMB'
+  | 'APPROACH'
+  | 'FINAL'
+  | 'LANDING'
+  | 'TAXI_IN';
+
+export type LiveryId =
+  | 'airfrance'
+  | 'emirates'
+  | 'fedex'
+  | 'easyjet'
+  | 'transavia'
+  | 'delta'
+  | 'united'
+  | 'american'
+  | 'lufthansa'
+  | 'ba'
+  | 'qatar'
+  | 'ana'
+  | 'dhl'
+  | 'asl'
+  | 'neutral';
+
+export interface RawAdsbAircraft {
+  hex: string;
+  flight?: string;
+  r?: string;
+  t?: string;
+  desc?: string;
+  alt_baro?: number | 'ground';
+  alt_geom?: number;
+  gs?: number;
+  track?: number;
+  true_heading?: number;
+  mag_heading?: number;
+  baro_rate?: number;
+  geom_rate?: number;
+  squawk?: string;
+  category?: string;
+  lat?: number;
+  lon?: number;
+  seen?: number;
+  seen_pos?: number;
+}
+
+export interface TrafficApiResponse {
+  now: number;
+  source: string;
+  ac: RawAdsbAircraft[];
+}
+
+export interface MetarData {
+  icaoId?: string;
+  reportTime?: string;
+  obsTime?: number;
+  temp?: number;
+  dewp?: number;
+  wdir?: number | string;
+  wspd?: number;
+  wgst?: number;
+  visib?: number | string;
+  altim?: number;
+  rawOb?: string;
+  cover?: string;
+  wxString?: string;
+  clouds?: Array<{ cover: string; base?: number }>;
+  fltCat?: string;
+}
+
+export interface ParsedWeather {
+  rawOb: string;
+  windDirDeg: number | null;
+  windVariable: boolean;
+  windSpeedKt: number;
+  windGustKt: number | null;
+  tempC: number;
+  dewpointC: number;
+  qnhHpa: number;
+  visibilityM: number;
+  condition: 'clear' | 'clouds' | 'mist' | 'fog' | 'rain' | 'snow' | 'storm';
+  ceilingFt: number | null;
+  flightCategory: string;
+  reportTimeLabel: string;
+  atisLetter: string;
+  atisLines: string[];
+}
+
+export type RunwayConfigMode = 'WEST' | 'EAST';
+
+export interface TrackedAircraft {
+  hex: string;
+  callsign: string;
+  registration: string;
+  icaoType: string;
+  typeDescription: string;
+  category: AircraftCategory;
+  livery: LiveryId;
+  airlineName: string;
+  airlineIcao: string;
+  terminalZone: string;
+  phase: FlightPhase;
+  assignedRunway: string;
+
+  // World position in meters (ARP LFPG = 0,0)
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  vx: number;
+  vy: number;
+
+  // Smoothed kinematics
+  heading: number;
+  targetHeading: number;
+  altitudeFt: number;
+  targetAltitudeFt: number;
+  groundSpeedKt: number;
+  targetGroundSpeedKt: number;
+  verticalRateFpm: number;
+  onGround: boolean;
+
+  // Predicted path
+  predictedPath: [number, number][];
+  taxiwayRouteNames: string[];
+  routeTargetLabel: string;
+
+  // Visual effect timers
+  touchdownAtMs: number;
+  lastUpdatedMs: number;
+  phaseSinceMs: number;
+  isDemo: boolean;
+}
+
+export interface ClearanceMessage {
+  id: string;
+  timestamp: string;
+  callsign: string;
+  hex: string;
+  station: 'SOL' | 'TWR';
+  text: string;
+  phase: FlightPhase;
+}
+
+export type ThemeOverride = 'auto' | 'day' | 'night';
+
+export interface SpotterEntry {
+  id: string;
+  kind: 'livery' | 'type' | 'landmark';
+  label: string;
+  sublabel: string;
+  rarity: 'COMMON' | 'UNCOMMON' | 'RARE' | 'LEGENDARY';
+  color: string;
+  accent: string;
+}

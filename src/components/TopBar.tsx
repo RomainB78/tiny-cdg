@@ -1,0 +1,325 @@
+import {
+  Award,
+  Cloud,
+  CloudFog,
+  CloudLightning,
+  CloudRain,
+  CloudSnow,
+  Compass,
+  Crosshair,
+  Moon,
+  Navigation,
+  Radio,
+  Sun,
+  SunMoon,
+  Tv,
+  X,
+} from 'lucide-react';
+import { useAppStore } from '../store/useAppStore';
+import { SPOTTER_CATALOG } from '../lib/airlineData';
+import type { ParsedWeather } from '../types/traffic';
+import { glassPanelClass, subtleTextClass } from './HudGlass';
+
+interface TopBarProps {
+  onEnterTv: () => void;
+}
+
+function WeatherIcon({ condition }: { condition: ParsedWeather['condition'] }) {
+  switch (condition) {
+    case 'rain':
+      return <CloudRain className="w-3.5 h-3.5 text-sky-500" />;
+    case 'snow':
+      return <CloudSnow className="w-3.5 h-3.5 text-cyan-400" />;
+    case 'fog':
+    case 'mist':
+      return <CloudFog className="w-3.5 h-3.5 text-amber-500" />;
+    case 'storm':
+      return <CloudLightning className="w-3.5 h-3.5 text-amber-400" />;
+    case 'clouds':
+      return <Cloud className="w-3.5 h-3.5 text-slate-400" />;
+    default:
+      return <Sun className="w-3.5 h-3.5 text-amber-500" />;
+  }
+}
+
+export function TopBar({ onEnterTv }: TopBarProps) {
+  const trafficMode = useAppStore((s) => s.trafficMode);
+  const setTrafficMode = useAppStore((s) => s.setTrafficMode);
+  const solar = useAppStore((s) => s.solar);
+  const themeOverride = useAppStore((s) => s.themeOverride);
+  const cycleThemeOverride = useAppStore((s) => s.cycleThemeOverride);
+  const airCount = useAppStore((s) => s.airCount);
+  const groundCount = useAppStore((s) => s.groundCount);
+  const runwayConfig = useAppStore((s) => s.runwayConfig);
+  const weather = useAppStore((s) => s.weather);
+  const isAtisOpen = useAppStore((s) => s.isAtisOpen);
+  const setAtisOpen = useAppStore((s) => s.setAtisOpen);
+  const setCollectionOpen = useAppStore((s) => s.setCollectionOpen);
+  const unlockedCount = useAppStore((s) => s.unlockedSpotterIds.length);
+  const cameraRotationLocked = useAppStore((s) => s.cameraRotationLocked);
+  const toggleRotationLock = useAppStore((s) => s.toggleRotationLock);
+  const recenterAirport = useAppStore((s) => s.recenterAirport);
+  const liveFallbackReason = useAppStore((s) => s.liveFallbackReason);
+
+  const isNight = solar.isNightUi;
+  const glass = glassPanelClass(isNight);
+  const muted = subtleTextClass(isNight);
+
+  const btnCls = isNight
+    ? 'hover:bg-slate-800/80 text-slate-200 border-slate-700/40'
+    : 'hover:bg-slate-900/5 text-slate-700 border-slate-900/10';
+
+  const windArrowRot = weather.windDirDeg != null ? weather.windDirDeg + 180 : 0;
+
+  return (
+    <div className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-start justify-between p-3.5 sm:p-4 gap-3">
+      {/* Top-Left: Airport Status Badge */}
+      <div className="pointer-events-auto flex flex-col gap-1.5">
+        <div
+          className={`flex items-center whitespace-nowrap gap-2 rounded-2xl border px-3 py-1.5 sm:px-3.5 sm:py-2 transition-colors duration-300 ${glass}`}
+        >
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="font-semibold tracking-tight text-xs sm:text-sm whitespace-nowrap">
+              TINY CDG <span className={`font-normal ${muted} hidden lg:inline`}>· LFPG</span>
+            </span>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-mono-num font-semibold tracking-wide shrink-0 ${
+                trafficMode === 'live'
+                  ? isNight
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : 'bg-emerald-500/15 text-emerald-700'
+                  : isNight
+                    ? 'bg-amber-500/20 text-amber-300'
+                    : 'bg-amber-500/15 text-amber-700'
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  trafficMode === 'live' ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
+                }`}
+              />
+              {trafficMode === 'live' ? 'LIVE' : 'DEMO'}
+            </span>
+          </div>
+
+          <span className={`h-3.5 w-px shrink-0 ${isNight ? 'bg-slate-700' : 'bg-slate-300'}`} />
+
+          <span className="font-mono-num text-[11px] font-medium whitespace-nowrap">
+            {solar.parisTimeStr}{' '}
+            <span className={`text-[10px] ${muted} hidden xl:inline`}>PAR</span>
+          </span>
+
+          <span className={`h-3.5 w-px hidden md:inline-block shrink-0 ${isNight ? 'bg-slate-700' : 'bg-slate-300'}`} />
+
+          <span className="font-mono-num text-[11px] font-medium hidden md:inline whitespace-nowrap">
+            <span className="text-sky-500 font-semibold">{String(airCount).padStart(2, '0')}</span>{' '}
+            <span className={muted}>AIR</span> ·{' '}
+            <span className="text-emerald-500 font-semibold">{String(groundCount).padStart(2, '0')}</span>{' '}
+            <span className={muted}>GND</span>
+          </span>
+
+          <span
+            className={`rounded-lg px-2 py-0.5 font-mono-num text-[10px] font-semibold tracking-wider whitespace-nowrap shrink-0 ${
+              isNight
+                ? 'bg-slate-800/90 text-sky-300 border border-slate-700/60'
+                : 'bg-slate-900/5 text-slate-700 border border-slate-900/10'
+            }`}
+          >
+            {runwayConfig === 'WEST' ? 'WEST 26/27' : 'EAST 08/09'}
+          </span>
+        </div>
+
+        {liveFallbackReason && trafficMode === 'demo' && (
+          <div
+            className={`w-fit rounded-xl border px-3 py-1 text-[11px] ${glass} opacity-90`}
+          >
+            {liveFallbackReason}
+          </div>
+        )}
+      </div>
+
+      {/* Top-Right: Weather/ATIS Pill & Icon Controls */}
+      <div className="pointer-events-auto relative flex flex-col items-end gap-2">
+        <div className="flex items-center gap-2">
+          {/* Weather / ATIS Pill */}
+          <button
+            type="button"
+            onClick={() => setAtisOpen(!isAtisOpen)}
+            title="Ouvrir le bulletin D-ATIS LFPG"
+            className={`flex items-center whitespace-nowrap gap-2 rounded-2xl border px-3 py-1.5 sm:py-2 text-xs transition-all cursor-pointer ${glass} hover:scale-[1.01]`}
+          >
+            <WeatherIcon condition={weather.condition} />
+            <div className="flex items-center gap-1 font-mono-num text-[11px] font-medium whitespace-nowrap">
+              <Navigation
+                className="w-3 h-3 text-sky-500 transition-transform duration-500 shrink-0"
+                style={{ transform: `rotate(${windArrowRot}deg)` }}
+              />
+              <span>
+                {weather.windVariable
+                  ? 'VRB'
+                  : String(weather.windDirDeg ?? 250).padStart(3, '0')}
+                °/{weather.windSpeedKt}kt
+              </span>
+            </div>
+            <span className={`hidden lg:inline font-mono-num text-[11px] whitespace-nowrap ${muted}`}>
+              {weather.tempC}°C
+            </span>
+            <span className="hidden lg:inline font-mono-num text-[11px] font-semibold whitespace-nowrap">
+              {weather.qnhHpa}
+            </span>
+            <span
+              className={`rounded-md px-1.5 py-0.5 font-mono-num text-[9.5px] font-bold whitespace-nowrap shrink-0 ${
+                isNight ? 'bg-sky-500/20 text-sky-300' : 'bg-sky-500/12 text-sky-700'
+              }`}
+            >
+              ATIS {weather.atisLetter}
+            </span>
+          </button>
+
+          {/* Discreet Action Bar */}
+          <div
+            className={`flex items-center gap-1 rounded-2xl border p-1 transition-colors duration-300 ${glass}`}
+          >
+            <button
+              type="button"
+              onClick={() => setCollectionOpen(true)}
+              title="Collection Spotter"
+              className={`flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-mono-num font-semibold transition-colors cursor-pointer ${btnCls}`}
+            >
+              <Award className="w-3.5 h-3.5 text-amber-500" />
+              <span className="hidden sm:inline">
+                {unlockedCount}/{SPOTTER_CATALOG.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onEnterTv}
+              title="Mode TV (/tv)"
+              className={`flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-medium transition-colors cursor-pointer ${btnCls}`}
+            >
+              <Tv className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">TV</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={cycleThemeOverride}
+              title={`Cycle Jour/Nuit (actuel: ${themeOverride.toUpperCase()})`}
+              className={`flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-mono-num font-medium transition-colors cursor-pointer ${btnCls}`}
+            >
+              {themeOverride === 'auto' ? (
+                <SunMoon className="w-3.5 h-3.5 text-sky-500" />
+              ) : themeOverride === 'day' ? (
+                <Sun className="w-3.5 h-3.5 text-amber-500" />
+              ) : (
+                <Moon className="w-3.5 h-3.5 text-indigo-400" />
+              )}
+              <span className="hidden lg:inline uppercase text-[10px]">{themeOverride}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setTrafficMode(trafficMode === 'live' ? 'demo' : 'live', null)
+              }
+              title="Basculer Live ADS-B / Démo réaliste"
+              className={`flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-mono-num font-semibold transition-colors cursor-pointer ${btnCls}`}
+            >
+              <Radio
+                className={`w-3.5 h-3.5 ${
+                  trafficMode === 'live' ? 'text-emerald-500' : 'text-amber-500'
+                }`}
+              />
+              <span className="hidden md:inline">
+                {trafficMode === 'live' ? 'LIVE' : 'DEMO'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleRotationLock}
+              title={
+                cameraRotationLocked
+                  ? 'Déverrouiller la rotation carte (clic droit / Shift+glisser)'
+                  : 'Verrouiller la rotation Nord en haut'
+              }
+              className={`hidden sm:flex items-center rounded-xl p-1.5 transition-colors cursor-pointer ${btnCls} ${
+                !cameraRotationLocked ? 'text-sky-500' : ''
+              }`}
+            >
+              <Compass className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={recenterAirport}
+              title="Recentrer sur LFPG"
+              className={`flex items-center rounded-xl p-1.5 transition-colors cursor-pointer ${btnCls}`}
+            >
+              <Crosshair className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* D-ATIS Popover */}
+        {isAtisOpen && (
+          <div
+            className={`w-[340px] sm:w-[400px] rounded-2xl border p-4 transition-all ${glass}`}
+          >
+            <div className="flex items-center justify-between mb-2.5">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold tracking-wider uppercase">
+                  LFPG D-ATIS · INFO {weather.atisLetter}
+                </span>
+                <span
+                  className={`rounded-md px-1.5 py-0.5 font-mono-num text-[10px] font-semibold ${
+                    isNight ? 'bg-slate-800 text-sky-300' : 'bg-slate-900/5 text-slate-700'
+                  }`}
+                >
+                  {weather.flightCategory}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAtisOpen(false)}
+                className={`rounded-lg p-1 cursor-pointer ${btnCls}`}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div
+              className={`rounded-xl border p-3 font-mono-num text-[11px] leading-relaxed space-y-1 ${
+                isNight
+                  ? 'bg-slate-900/75 border-slate-800 text-slate-200'
+                  : 'bg-slate-900/[0.04] border-slate-900/10 text-slate-800'
+              }`}
+            >
+              {weather.atisLines.map((line, i) => (
+                <div
+                  key={i}
+                  className={
+                    i === weather.atisLines.length - 1
+                      ? `pt-1.5 mt-1.5 border-t ${
+                          isNight ? 'border-slate-800 text-sky-300' : 'border-slate-200 text-sky-800'
+                        } break-words`
+                      : ''
+                  }
+                >
+                  {line}
+                </div>
+              ))}
+            </div>
+
+            {weather.tempC <= 3 && (
+              <div className="mt-2.5 text-[11px] text-sky-500 font-medium">
+                Température ≤ 3°C : équipes de dégivrage actives sur les aires de trafic.
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
