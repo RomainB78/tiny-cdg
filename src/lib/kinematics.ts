@@ -166,6 +166,8 @@ export function ingestLiveSnapshot(
 
     const [rawX, rawY] = latLonToMeters(raw.lat, raw.lon, airport);
     if (Math.abs(rawX) > 48000 || Math.abs(rawY) > 42000) continue;
+    // Exclude ground traffic at neighboring airports (e.g. Le Bourget LFPB ~10km, Orly LFPO ~34km)
+    if (isGroundReport && Math.hypot(rawX, rawY) > 6800) continue;
 
     const hex = raw.hex.trim().toLowerCase();
     seenInSnapshot.add(hex);
