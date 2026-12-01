@@ -17,6 +17,32 @@ import {
 const KNOTS_TO_MPS = 0.514444;
 // Retain observed aircraft across brief ADS-B/surface-radar blind spots
 const STALE_GRACE_MS = 90_000;
+const MAX_TRAIL_POINTS = 64;
+
+export function altitudeFtToWorldY(altFt: number): number {
+  const aglM = Math.max(0, altFt - 392) * 0.3048;
+  if (aglM <= 760) return aglM;
+  return 760 + Math.pow(aglM - 760, 0.78) * 1.35;
+}
+
+function computeTargetPitchDeg(
+  phase: FlightPhase,
+  onGround: boolean,
+  gsKt: number,
+  altFt: number,
+  vrateFpm: number,
+): number {
+  if (onGround) {
+    if (phase === 'TAKEOFF' && gsKt > 132) return 7.5;
+    return 0;
+  }
+  const aglFt = Math.max(0, altFt - 392);
+  if (phase === 'TAKEOFF') return 11;
+  if (phase === 'CLIMB') return Math.max(4, Math.min(11, vrateFpm / 280));
+  if (phase === 'FINAL') return aglFt < 120 ? 3.0 : -3.0;
+  if (phase === 'APPROACH') return Math.max(-4.5, Math.min(2.5, vrateFpm / 360));
+  return Math.max(-3, Math.min(4, vrateFpm / 450));
+}
 
 export function latLonToMeters(
   lat: number,
@@ -151,6 +177,7 @@ export function ingestLiveSnapshot(
   graph: TaxiwayGraph,
   config: RunwayConfigMode,
   payloadNowSec = Date.now() / 1000,
+  qnhHpa: number | null = null,
 ): Map<string, TrackedAircraft> {
   const now = performance.now();
   const next = new Map<string, TrackedAircraft>();
@@ -230,12 +257,19 @@ export function ingestLiveSnapshot(
       continue;
     }
 
-    const altFt =
+    const rawAltBaro = typeof raw.alt_baro === 'number' ? raw.alt_baro : null;
+    // Apply real QNH pressure-altitude correction below Transition Altitude (5000 ft)
+    const qnhOffsetFt =
+      qnhHpa != null && rawAltBaro != null && rawAltBaro < 5500
+        ? Math.round((qnhHpa - 1013.25) * 27.3)
+        : 0;
+    const correctedAltFt =
       raw.alt_baro === 'ground'
         ? 392
-        : typeof raw.alt_baro === 'number'
-          ? raw.alt_baro
+        : rawAltBaro !== null
+          ? Math.max(392, rawAltBaro + qnhOffsetFt)
           : prev?.altitudeFt ?? 392;
+    const altFt = isGroundReport ? 392 : correctedAltFt;
     const gsKt = Math.max(0, raw.gs ?? prev?.groundSpeedKt ?? 0);
     const vrate = raw.baro_rate ?? raw.geom_rate ?? 0;
 
@@ -311,6 +345,25 @@ export function ingestLiveSnapshot(
       isGroundReport &&
       (prev.phase === 'FINAL' || phase === 'LANDING');
 
+    let targetRollDeg = 0;
+    if (!isGroundReport) {
+      if (typeof raw.roll === 'number') {
+        targetRollDeg = Math.max(-32, Math.min(32, raw.roll));
+      } else if (prev) {
+        const dtTs = Math.max(0.5, incomingTsSec - prev.lastReportTsSec);
+        const dHdg = ((heading - prev.targetHeading + 540) % 360) - 180;
+        targetRollDeg = Math.max(-25, Math.min(25, (dHdg / dtTs) * 2.1));
+      }
+    }
+    const pitchDeg = computeTargetPitchDeg(phase, isGroundReport, gsKt, altFt, vrate);
+
+    const trail: Array<[number, number, number]> = prev ? [...prev.trail] : [];
+    const lastPt = trail[trail.length - 1];
+    if (!lastPt || Math.hypot(targetX - lastPt[0], targetY - lastPt[1]) >= 26) {
+      trail.push([targetX, targetY, altFt]);
+      if (trail.length > MAX_TRAIL_POINTS) trail.shift();
+    }
+
     const track: TrackedAircraft = {
       hex,
       callsign,
@@ -335,6 +388,9 @@ export function ingestLiveSnapshot(
       vy,
       heading: prev ? prev.heading : heading,
       targetHeading: heading,
+      rollDeg: prev ? prev.rollDeg : targetRollDeg,
+      targetRollDeg,
+      pitchDeg: prev ? prev.pitchDeg : pitchDeg,
       altitudeFt: prev ? prev.altitudeFt : altFt,
       targetAltitudeFt: altFt,
       groundSpeedKt: prev ? prev.groundSpeedKt : gsKt,
@@ -344,6 +400,9 @@ export function ingestLiveSnapshot(
       predictedPath: route.points,
       taxiwayRouteNames: route.taxiwayNames,
       routeTargetLabel: route.targetLabel,
+      trail,
+      squawk: raw.squawk || prev?.squawk,
+      sourceLabel: (raw.source || prev?.sourceLabel || '').toUpperCase() || undefined,
       touchdownAtMs: justTouchedDown ? now : prev?.touchdownAtMs ?? 0,
       lastUpdatedMs: now,
       lastReportTsSec: incomingTsSec,
@@ -406,6 +465,15 @@ export function stepLiveKinematics(
     }
 
     t.heading = lerpAngle(t.heading, t.targetHeading, hdgAlpha);
+    t.rollDeg += (t.targetRollDeg - t.rollDeg) * (1 - Math.exp(-dtSec * 2.8));
+    const desiredPitch = computeTargetPitchDeg(
+      t.phase,
+      t.onGround,
+      t.groundSpeedKt,
+      t.altitudeFt,
+      t.verticalRateFpm,
+    );
+    t.pitchDeg += (desiredPitch - t.pitchDeg) * (1 - Math.exp(-dtSec * 3.0));
     t.altitudeFt += (t.targetAltitudeFt - t.altitudeFt) * altAlpha;
     t.groundSpeedKt += (t.targetGroundSpeedKt - t.groundSpeedKt) * altAlpha;
   }

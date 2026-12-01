@@ -70,4 +70,14 @@ function lfpgApiProxyPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), lfpgApiProxyPlugin()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          three: ['three'],
+          react: ['react', 'react-dom', 'zustand'],
+        },
+      },
+    },
+  },
 });

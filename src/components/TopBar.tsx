@@ -1,18 +1,20 @@
 import {
   Award,
+  Box,
   Cloud,
   CloudFog,
   CloudLightning,
   CloudRain,
   CloudSnow,
-  Compass,
   Crosshair,
   Moon,
   Navigation,
   Radio,
+  Search,
   Sun,
   SunMoon,
   Tv,
+  Waypoints,
   X,
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
@@ -59,9 +61,12 @@ export function TopBar({ onEnterTv }: TopBarProps) {
   const isAtisOpen = useAppStore((s) => s.isAtisOpen);
   const setAtisOpen = useAppStore((s) => s.setAtisOpen);
   const setCollectionOpen = useAppStore((s) => s.setCollectionOpen);
+  const setRadarListOpen = useAppStore((s) => s.setRadarListOpen);
   const unlockedCount = useAppStore((s) => s.unlockedSpotterIds.length);
-  const cameraRotationLocked = useAppStore((s) => s.cameraRotationLocked);
-  const toggleRotationLock = useAppStore((s) => s.toggleRotationLock);
+  const cameraViewMode = useAppStore((s) => s.cameraViewMode);
+  const toggleCameraViewMode = useAppStore((s) => s.toggleCameraViewMode);
+  const showTrails = useAppStore((s) => s.showTrails);
+  const toggleShowTrails = useAppStore((s) => s.toggleShowTrails);
   const recenterAirport = useAppStore((s) => s.recenterAirport);
 
   const isNight = solar.isNightUi;
@@ -86,7 +91,7 @@ export function TopBar({ onEnterTv }: TopBarProps) {
               TINY CDG <span className={`font-normal ${muted} hidden lg:inline`}>· LFPG</span>
             </span>
             <span
-              title={liveFeedSource ? `Source: ${liveFeedSource}` : undefined}
+              title={liveFeedSource ? `Sources: ${liveFeedSource}` : undefined}
               className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-mono-num font-semibold tracking-wide shrink-0 ${
                 trafficMode === 'live'
                   ? isNight
@@ -119,14 +124,19 @@ export function TopBar({ onEnterTv }: TopBarProps) {
             }`}
           />
 
-          <span className="font-mono-num text-[11px] font-medium hidden md:inline whitespace-nowrap">
+          <button
+            type="button"
+            onClick={() => setRadarListOpen(true)}
+            title="Ouvrir la liste des vols en direct (Ctrl+K)"
+            className="hidden md:inline-flex items-center gap-1 font-mono-num text-[11px] font-medium whitespace-nowrap hover:opacity-80 cursor-pointer"
+          >
             <span className="text-sky-500 font-semibold">{String(airCount).padStart(2, '0')}</span>{' '}
             <span className={muted}>AIR</span> ·{' '}
             <span className="text-emerald-500 font-semibold">
               {String(groundCount).padStart(2, '0')}
             </span>{' '}
             <span className={muted}>GND</span>
-          </span>
+          </button>
 
           <span
             className={`rounded-lg px-2 py-0.5 font-mono-num text-[10px] font-semibold tracking-wider whitespace-nowrap shrink-0 ${
@@ -202,16 +212,46 @@ export function TopBar({ onEnterTv }: TopBarProps) {
 
           {/* Discreet Action Bar */}
           <div
-            className={`flex items-center gap-1 rounded-2xl border p-1 transition-colors duration-300 ${glass}`}
+            className={`flex items-center gap-0.5 rounded-2xl border p-1 transition-colors duration-300 ${glass}`}
           >
+            <button
+              type="button"
+              onClick={() => setRadarListOpen(true)}
+              title="Rechercher un vol / Liste radar (Ctrl+K)"
+              className={`flex items-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-medium transition-colors cursor-pointer ${btnCls}`}
+            >
+              <Search className="w-3.5 h-3.5 text-sky-500" />
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleShowTrails}
+              title={showTrails ? 'Masquer les trajectoires 3D' : 'Afficher les trajectoires 3D'}
+              className={`hidden sm:flex items-center rounded-xl px-2 py-1.5 text-[11px] transition-colors cursor-pointer ${btnCls} ${
+                showTrails ? 'text-sky-500' : 'opacity-60'
+              }`}
+            >
+              <Waypoints className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleCameraViewMode}
+              title={`Basculer Vue 3D / Vue 2D (actuel: ${cameraViewMode.toUpperCase()})`}
+              className={`flex items-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-mono-num font-semibold transition-colors cursor-pointer ${btnCls}`}
+            >
+              <Box className="w-3.5 h-3.5 text-sky-500" />
+              <span className="hidden sm:inline uppercase">{cameraViewMode}</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setCollectionOpen(true)}
               title="Collection Spotter"
-              className={`flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-mono-num font-semibold transition-colors cursor-pointer ${btnCls}`}
+              className={`flex items-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-mono-num font-semibold transition-colors cursor-pointer ${btnCls}`}
             >
               <Award className="w-3.5 h-3.5 text-amber-500" />
-              <span className="hidden sm:inline">
+              <span className="hidden md:inline">
                 {unlockedCount}/{SPOTTER_CATALOG.length}
               </span>
             </button>
@@ -220,17 +260,17 @@ export function TopBar({ onEnterTv }: TopBarProps) {
               type="button"
               onClick={onEnterTv}
               title="Mode TV (/tv)"
-              className={`flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-medium transition-colors cursor-pointer ${btnCls}`}
+              className={`flex items-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-medium transition-colors cursor-pointer ${btnCls}`}
             >
               <Tv className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">TV</span>
+              <span className="hidden lg:inline">TV</span>
             </button>
 
             <button
               type="button"
               onClick={cycleThemeOverride}
               title={`Cycle Jour/Nuit (actuel: ${themeOverride.toUpperCase()})`}
-              className={`flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-mono-num font-medium transition-colors cursor-pointer ${btnCls}`}
+              className={`flex items-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-mono-num font-medium transition-colors cursor-pointer ${btnCls}`}
             >
               {themeOverride === 'auto' ? (
                 <SunMoon className="w-3.5 h-3.5 text-sky-500" />
@@ -239,14 +279,14 @@ export function TopBar({ onEnterTv }: TopBarProps) {
               ) : (
                 <Moon className="w-3.5 h-3.5 text-indigo-400" />
               )}
-              <span className="hidden lg:inline uppercase text-[10px]">{themeOverride}</span>
+              <span className="hidden xl:inline uppercase text-[10px]">{themeOverride}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setTrafficMode(trafficMode === 'live' ? 'demo' : 'live')}
               title="Basculer Live ADS-B / Démo réaliste"
-              className={`flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-mono-num font-semibold transition-colors cursor-pointer ${btnCls}`}
+              className={`flex items-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-mono-num font-semibold transition-colors cursor-pointer ${btnCls}`}
             >
               <Radio
                 className={`w-3.5 h-3.5 ${
@@ -260,23 +300,8 @@ export function TopBar({ onEnterTv }: TopBarProps) {
 
             <button
               type="button"
-              onClick={toggleRotationLock}
-              title={
-                cameraRotationLocked
-                  ? 'Déverrouiller la rotation carte (clic droit / Shift+glisser)'
-                  : 'Verrouiller la rotation Nord en haut'
-              }
-              className={`hidden sm:flex items-center rounded-xl p-1.5 transition-colors cursor-pointer ${btnCls} ${
-                !cameraRotationLocked ? 'text-sky-500' : ''
-              }`}
-            >
-              <Compass className="w-3.5 h-3.5" />
-            </button>
-
-            <button
-              type="button"
               onClick={recenterAirport}
-              title="Recentrer sur LFPG"
+              title="Recentrer la vue 3D sur LFPG"
               className={`flex items-center rounded-xl p-1.5 transition-colors cursor-pointer ${btnCls}`}
             >
               <Crosshair className="w-3.5 h-3.5" />

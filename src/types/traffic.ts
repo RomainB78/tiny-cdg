@@ -52,6 +52,8 @@ export interface RawAdsbAircraft {
   track?: number;
   true_heading?: number;
   mag_heading?: number;
+  roll?: number;
+  track_rate?: number;
   baro_rate?: number;
   geom_rate?: number;
   squawk?: string;
@@ -137,9 +139,12 @@ export interface TrackedAircraft {
   vx: number;
   vy: number;
 
-  // Smoothed kinematics
+  // Smoothed 3D kinematics
   heading: number;
   targetHeading: number;
+  rollDeg: number;
+  targetRollDeg: number;
+  pitchDeg: number;
   altitudeFt: number;
   targetAltitudeFt: number;
   groundSpeedKt: number;
@@ -147,10 +152,13 @@ export interface TrackedAircraft {
   verticalRateFpm: number;
   onGround: boolean;
 
-  // Predicted path
+  // Predicted ground path + real observed 3D trail
   predictedPath: [number, number][];
   taxiwayRouteNames: string[];
   routeTargetLabel: string;
+  trail: Array<[number, number, number]>; // [x, y, altitudeFt]
+  squawk?: string;
+  sourceLabel?: string;
 
   // Visual effect timers & monotonic report timestamp
   touchdownAtMs: number;

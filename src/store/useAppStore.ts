@@ -29,16 +29,21 @@ function saveUnlockedIds(ids: string[]) {
   try {
     localStorage.setItem(SPOTTER_STORAGE_KEY, JSON.stringify(ids));
   } catch {
-    // Ignore storage errors in private browsing
+    // Ignore storage errors
   }
 }
 
 export interface CameraTargetRequest {
   x: number;
   y: number;
-  zoom?: number;
+  distance?: number;
+  pitchDeg?: number;
+  azimuthDeg?: number;
   nonce: number;
 }
+
+export type CameraViewMode = '3d' | '2d';
+export type CameraFollowMode = 'orbit' | 'chase';
 
 interface AppState {
   airport: AirportData | null;
@@ -57,11 +62,14 @@ interface AppState {
 
   selectedHex: string | null;
   lockedHex: string | null;
+  followMode: CameraFollowMode;
   concordeSelected: boolean;
 
+  cameraViewMode: CameraViewMode;
+  showTrails: boolean;
   isAtisOpen: boolean;
   isCollectionOpen: boolean;
-  cameraRotationLocked: boolean;
+  isRadarListOpen: boolean;
   cameraRequest: CameraTargetRequest | null;
 
   unlockedSpotterIds: string[];
@@ -77,12 +85,19 @@ interface AppState {
   syncTrafficSnapshot: (list: TrackedAircraft[]) => void;
 
   selectAircraft: (hex: string | null) => void;
-  toggleLockAircraft: (hex: string) => void;
+  toggleLockAircraft: (hex: string, mode?: CameraFollowMode) => void;
+  setFollowMode: (mode: CameraFollowMode) => void;
   selectConcorde: (open: boolean) => void;
   setAtisOpen: (open: boolean) => void;
   setCollectionOpen: (open: boolean) => void;
-  toggleRotationLock: () => void;
-  requestCameraFocus: (x: number, y: number, zoom?: number) => void;
+  setRadarListOpen: (open: boolean) => void;
+  toggleCameraViewMode: () => void;
+  toggleShowTrails: () => void;
+  requestCameraFocus: (
+    x: number,
+    y: number,
+    opts?: { distance?: number; pitchDeg?: number; azimuthDeg?: number },
+  ) => void;
   recenterAirport: () => void;
   dismissToast: () => void;
 }
@@ -107,11 +122,14 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   selectedHex: null,
   lockedHex: null,
+  followMode: 'orbit',
   concordeSelected: false,
 
+  cameraViewMode: '3d',
+  showTrails: true,
   isAtisOpen: false,
   isCollectionOpen: false,
-  cameraRotationLocked: true,
+  isRadarListOpen: false,
   cameraRequest: null,
 
   unlockedSpotterIds: loadUnlockedIds(),
@@ -190,11 +208,19 @@ export const useAppStore = create<AppState>((set, get) => ({
       lockedHex: hex === null ? null : get().lockedHex === hex ? hex : null,
     }),
 
-  toggleLockAircraft: (hex) =>
-    set((s) => ({
-      selectedHex: hex,
-      lockedHex: s.lockedHex === hex ? null : hex,
-    })),
+  toggleLockAircraft: (hex, mode) =>
+    set((s) => {
+      if (mode && s.lockedHex === hex && s.followMode !== mode) {
+        return { selectedHex: hex, followMode: mode };
+      }
+      return {
+        selectedHex: hex,
+        lockedHex: s.lockedHex === hex ? null : hex,
+        followMode: mode ?? s.followMode,
+      };
+    }),
+
+  setFollowMode: (followMode) => set({ followMode }),
 
   selectConcorde: (open) => {
     const currentUnlocked = new Set(get().unlockedSpotterIds);
@@ -214,22 +240,54 @@ export const useAppStore = create<AppState>((set, get) => ({
     }));
   },
 
-  setAtisOpen: (open) => set({ isAtisOpen: open, isCollectionOpen: false }),
-  setCollectionOpen: (open) => set({ isCollectionOpen: open, isAtisOpen: false }),
-  toggleRotationLock: () =>
-    set((s) => ({ cameraRotationLocked: !s.cameraRotationLocked })),
+  setAtisOpen: (open) => set({ isAtisOpen: open, isCollectionOpen: false, isRadarListOpen: false }),
+  setCollectionOpen: (open) =>
+    set({ isCollectionOpen: open, isAtisOpen: false, isRadarListOpen: false }),
+  setRadarListOpen: (open) =>
+    set({ isRadarListOpen: open, isAtisOpen: false, isCollectionOpen: false }),
 
-  requestCameraFocus: (x, y, zoom) =>
+  toggleCameraViewMode: () =>
+    set((s) => {
+      const next: CameraViewMode = s.cameraViewMode === '3d' ? '2d' : '3d';
+      return {
+        cameraViewMode: next,
+        cameraRequest: {
+          x: 650,
+          y: -40,
+          pitchDeg: next === '3d' ? 46 : 89,
+          azimuthDeg: 0,
+          nonce: Date.now() + Math.random(),
+        },
+      };
+    }),
+
+  toggleShowTrails: () => set((s) => ({ showTrails: !s.showTrails })),
+
+  requestCameraFocus: (x, y, opts) =>
     set({
       lockedHex: null,
-      cameraRequest: { x, y, zoom, nonce: Date.now() + Math.random() },
+      cameraRequest: {
+        x,
+        y,
+        distance: opts?.distance,
+        pitchDeg: opts?.pitchDeg,
+        azimuthDeg: opts?.azimuthDeg,
+        nonce: Date.now() + Math.random(),
+      },
     }),
 
   recenterAirport: () =>
-    set({
+    set((s) => ({
       lockedHex: null,
-      cameraRequest: { x: 650, y: -40, nonce: Date.now() + Math.random() },
-    }),
+      cameraRequest: {
+        x: 650,
+        y: -40,
+        distance: 5800,
+        pitchDeg: s.cameraViewMode === '3d' ? 46 : 89,
+        azimuthDeg: 0,
+        nonce: Date.now() + Math.random(),
+      },
+    })),
 
   dismissToast: () => set({ recentToast: null }),
 }));

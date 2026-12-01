@@ -1,4 +1,4 @@
-import { Crosshair, Lock, Navigation2, Plane, Route, Unlock, X } from 'lucide-react';
+import { Crosshair, Eye, Lock, Navigation2, Plane, Route, Unlock, X } from 'lucide-react';
 import { LIVERY_STYLES } from '../lib/airlineData';
 import { useAppStore } from '../store/useAppStore';
 import { getPhaseBadgeStyle, glassPanelClass, subtleTextClass } from './HudGlass';
@@ -6,6 +6,7 @@ import { getPhaseBadgeStyle, glassPanelClass, subtleTextClass } from './HudGlass
 export function FlightInspector() {
   const selectedHex = useAppStore((s) => s.selectedHex);
   const lockedHex = useAppStore((s) => s.lockedHex);
+  const followMode = useAppStore((s) => s.followMode);
   const concordeSelected = useAppStore((s) => s.concordeSelected);
   const aircraftList = useAppStore((s) => s.aircraftList);
   const airport = useAppStore((s) => s.airport);
@@ -21,7 +22,7 @@ export function FlightInspector() {
   if (concordeSelected && airport) {
     const c = airport.landmarks.concorde;
     return (
-      <div className="pointer-events-auto fixed bottom-3.5 right-3.5 sm:bottom-4 sm:right-4 z-30 w-[330px] sm:w-[360px]">
+      <div className="pointer-events-auto fixed bottom-3.5 right-3.5 sm:bottom-4 sm:right-4 z-30 w-[330px] sm:w-[365px]">
         <div className={`rounded-2xl border p-4 transition-all ${glass}`}>
           <div className="flex items-start justify-between gap-2 mb-3">
             <div className="flex items-center gap-2.5">
@@ -74,11 +75,13 @@ export function FlightInspector() {
 
           <button
             type="button"
-            onClick={() => requestCameraFocus(c.x, c.y, 1.15)}
+            onClick={() =>
+              requestCameraFocus(c.x, c.y, { distance: 380, pitchDeg: 28, azimuthDeg: -35 })
+            }
             className="w-full flex items-center justify-center gap-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white py-2 text-xs font-semibold transition-colors cursor-pointer"
           >
             <Crosshair className="w-3.5 h-3.5" />
-            Zoomer sur Concorde F-BVFF
+            Zoomer 3D sur Concorde F-BVFF
           </button>
         </div>
       </div>
@@ -91,14 +94,17 @@ export function FlightInspector() {
   const livery = LIVERY_STYLES[ac.livery];
   const phaseBadge = getPhaseBadgeStyle(ac.phase, isNight);
   const isLocked = lockedHex === ac.hex;
-  const altDisplay = ac.onGround ? 'SOL' : `${Math.round(ac.altitudeFt).toLocaleString('fr-FR')} ft`;
+  const isOrbitLock = isLocked && followMode === 'orbit';
+  const isChaseLock = isLocked && followMode === 'chase';
+
+  const altDisplay = ac.onGround
+    ? 'SOL'
+    : `${Math.round(ac.altitudeFt).toLocaleString('fr-FR')} ft`;
   const vrate = Math.round(ac.verticalRateFpm);
-  const vrateStr = ac.onGround
-    ? '0 fpm'
-    : `${vrate > 0 ? '+' : ''}${vrate} fpm`;
+  const vrateStr = ac.onGround ? '0 fpm' : `${vrate > 0 ? '+' : ''}${vrate} fpm`;
 
   return (
-    <div className="pointer-events-auto fixed bottom-3.5 right-3.5 sm:bottom-4 sm:right-4 z-30 w-[320px] sm:w-[355px]">
+    <div className="pointer-events-auto fixed bottom-3.5 right-3.5 sm:bottom-4 sm:right-4 z-30 w-[335px] sm:w-[375px]">
       <div className={`rounded-2xl border p-4 transition-all ${glass}`}>
         {/* Header */}
         <div className="flex items-start justify-between gap-2 mb-3">
@@ -124,6 +130,11 @@ export function FlightInspector() {
                 >
                   {phaseBadge.label}
                 </span>
+                {ac.sourceLabel && (
+                  <span className={`font-mono-num text-[9px] opacity-65 ${muted}`}>
+                    {ac.sourceLabel}
+                  </span>
+                )}
               </div>
               <div className={`text-xs truncate ${muted}`}>
                 {ac.airlineName} · <span className="font-mono-num">{ac.registration}</span>
@@ -152,7 +163,7 @@ export function FlightInspector() {
             </span>
             <span className={`truncate text-[11px] ${muted}`}>
               {ac.originIata && ac.destIata
-                ? `${ac.originIata} → ${ac.destIata}`
+                ? `${ac.originIata} → ${ac.destIata}${ac.iataFlight ? ` · ${ac.iataFlight}` : ''}`
                 : ac.typeDescription}
             </span>
           </div>
@@ -206,7 +217,9 @@ export function FlightInspector() {
           >
             <Route className="w-3.5 h-3.5 text-sky-500 shrink-0 mt-0.5" />
             <div className="min-w-0 flex flex-wrap items-center gap-1">
-              <span className={`${muted} mr-0.5`}>{ac.routeTargetLabel || `Zone ${ac.terminalZone}`}</span>
+              <span className={`${muted} mr-0.5`}>
+                {ac.routeTargetLabel || `Zone ${ac.terminalZone}`}
+              </span>
               {ac.taxiwayRouteNames.map((tw, idx) => (
                 <span key={`${tw}-${idx}`} className="inline-flex items-center gap-1">
                   {idx > 0 && <span className={`text-[9px] ${muted}`}>→</span>}
@@ -223,28 +236,49 @@ export function FlightInspector() {
           </div>
         )}
 
-        {/* Camera Lock & Focus */}
-        <div className="flex items-center gap-2">
+        {/* 3D Camera Modes: Orbit Lock, Chase Cam, Focus */}
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => toggleLockAircraft(ac.hex)}
-            className={`flex-1 flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition-colors cursor-pointer ${
-              isLocked
+            onClick={() => toggleLockAircraft(ac.hex, 'orbit')}
+            className={`flex-1 flex items-center justify-center gap-1.5 rounded-xl py-2 text-[11.5px] font-semibold transition-colors cursor-pointer ${
+              isOrbitLock
                 ? 'bg-sky-600 text-white hover:bg-sky-500'
                 : isNight
                   ? 'bg-slate-800 hover:bg-slate-700 text-slate-100'
                   : 'bg-slate-900 text-white hover:bg-slate-800'
             }`}
           >
-            {isLocked ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
-            {isLocked ? 'Suivi actif (Libérer)' : 'Suivre (Lock caméra)'}
+            {isOrbitLock ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+            {isOrbitLock ? 'Orbite active' : 'Suivre 3D'}
           </button>
 
           <button
             type="button"
-            onClick={() => requestCameraFocus(ac.x, ac.y, ac.onGround ? 0.65 : 0.36)}
+            onClick={() => toggleLockAircraft(ac.hex, 'chase')}
+            title="Caméra poursuite derrière l'appareil"
+            className={`flex-1 flex items-center justify-center gap-1.5 rounded-xl py-2 text-[11.5px] font-semibold transition-colors cursor-pointer ${
+              isChaseLock
+                ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                : isNight
+                  ? 'border border-slate-700 hover:bg-slate-800 text-slate-200'
+                  : 'border border-slate-900/12 hover:bg-slate-900/5 text-slate-800'
+            }`}
+          >
+            <Eye className="w-3.5 h-3.5" />
+            {isChaseLock ? 'Chase actif' : 'Vue Chase'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              requestCameraFocus(ac.x, ac.y, {
+                distance: ac.onGround ? 580 : 1150,
+                pitchDeg: 38,
+              })
+            }
             title="Centrer sur cet avion"
-            className={`rounded-xl px-3 py-2 border transition-colors cursor-pointer ${
+            className={`rounded-xl px-2.5 py-2 border transition-colors cursor-pointer ${
               isNight
                 ? 'border-slate-700 hover:bg-slate-800 text-slate-200'
                 : 'border-slate-900/10 hover:bg-slate-900/5 text-slate-700'

@@ -57,7 +57,11 @@ export function TvOverlay({ focusedAircraft, onExitTv }: TvOverlayProps) {
             <>
               <span className="font-mono-num font-bold text-sm">{focusedAircraft.callsign}</span>
               <span className={muted}>
-                {focusedAircraft.airlineName} · {focusedAircraft.icaoType}
+                {focusedAircraft.airlineName}
+                {focusedAircraft.icaoType !== '—' ? ` · ${focusedAircraft.icaoType}` : ''}
+                {focusedAircraft.originIata && focusedAircraft.destIata
+                  ? ` · ${focusedAircraft.originIata} → ${focusedAircraft.destIata}`
+                  : ''}
               </span>
               {badge && (
                 <span className={`rounded-md border px-1.5 py-0.5 font-mono-num text-[10px] font-bold ${badge.cls}`}>

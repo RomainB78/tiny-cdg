@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { MapCanvas } from './canvas/MapCanvas';
+import { CameraPresetsDock } from './components/CameraPresetsDock';
 import { FlightInspector } from './components/FlightInspector';
+import { RadarDrawer } from './components/RadarDrawer';
 import { SpotterModal } from './components/SpotterModal';
 import { TopBar } from './components/TopBar';
 import { TvOverlay } from './components/TvOverlay';
 import { buildTaxiwayGraph } from './lib/pathfinding';
+import { DioramaCanvas3D } from './scene3d/DioramaCanvas3D';
 import { useAppStore } from './store/useAppStore';
 import type { AirportData } from './types/airport';
 import type { TrackedAircraft } from './types/traffic';
@@ -26,6 +28,24 @@ export function App() {
     const onPopState = () => setIsTvMode(readTvRoute());
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        const st = useAppStore.getState();
+        st.setRadarListOpen(!st.isRadarListOpen);
+      } else if (e.key === 'Escape') {
+        const st = useAppStore.getState();
+        if (st.isRadarListOpen) st.setRadarListOpen(false);
+        else if (st.isCollectionOpen) st.setCollectionOpen(false);
+        else if (st.isAtisOpen) st.setAtisOpen(false);
+        else if (st.selectedHex || st.concordeSelected) st.selectAircraft(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
   useEffect(() => {
@@ -79,7 +99,7 @@ export function App() {
         <div className="flex items-center gap-3 rounded-2xl border border-current/10 px-5 py-3 backdrop-blur-md">
           <span className="h-2 w-2 rounded-full bg-sky-500 animate-ping" />
           <span className="font-mono-num text-xs font-semibold tracking-wider">
-            CHARGEMENT PLATEFORME LFPG…
+            CHARGEMENT PLATEFORME 3D LFPG…
           </span>
         </div>
       </div>
@@ -88,14 +108,16 @@ export function App() {
 
   return (
     <main className="relative w-screen h-screen overflow-hidden">
-      <MapCanvas isTvMode={isTvMode} onTvFocusChange={setTvFocus} />
+      <DioramaCanvas3D isTvMode={isTvMode} onTvFocusChange={setTvFocus} />
 
       {isTvMode ? (
         <TvOverlay focusedAircraft={tvFocus} onExitTv={() => navigateTv(false)} />
       ) : (
         <>
           <TopBar onEnterTv={() => navigateTv(true)} />
+          <CameraPresetsDock />
           <FlightInspector />
+          <RadarDrawer />
           <SpotterModal />
         </>
       )}

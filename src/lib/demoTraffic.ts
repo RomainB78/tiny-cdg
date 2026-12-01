@@ -290,6 +290,9 @@ export class DemoTrafficEngine {
         vy: 0,
         heading,
         targetHeading: heading,
+        rollDeg: 0,
+        targetRollDeg: 0,
+        pitchDeg: phase === 'FINAL' || phase === 'APPROACH' ? -3 : phase === 'TAKEOFF' ? 8 : 0,
         altitudeFt: altFt,
         targetAltitudeFt: altFt,
         groundSpeedKt: gsKt,
@@ -299,6 +302,8 @@ export class DemoTrafficEngine {
         predictedPath: waypoints.length > 0 ? waypoints.slice(waypointIdx) : route.points,
         taxiwayRouteNames: route.taxiwayNames,
         routeTargetLabel: route.targetLabel,
+        trail: [[x, y, altFt]],
+        sourceLabel: 'DEMO',
         touchdownAtMs: 0,
         lastUpdatedMs: now,
         lastReportTsSec: now / 1000,
@@ -542,6 +547,20 @@ export class DemoTrafficEngine {
       t.targetHeading = t.heading;
       t.targetAltitudeFt = t.altitudeFt;
       t.targetGroundSpeedKt = t.groundSpeedKt;
+      t.pitchDeg =
+        t.phase === 'TAKEOFF' && !t.onGround
+          ? 11
+          : t.phase === 'CLIMB'
+            ? 8.5
+            : t.phase === 'FINAL' || t.phase === 'APPROACH'
+              ? -3
+              : 0;
+      t.rollDeg = t.phase === 'CLIMB' && t.altitudeFt > 2200 ? (agent.cfg.doublet === 'north' ? 16 : -16) : 0;
+      const lastTrail = t.trail[t.trail.length - 1];
+      if (!lastTrail || Math.hypot(t.x - lastTrail[0], t.y - lastTrail[1]) >= 45) {
+        t.trail.push([t.x, t.y, t.altitudeFt]);
+        if (t.trail.length > 64) t.trail.shift();
+      }
       t.lastUpdatedMs = now;
       out.set(t.hex, t);
     }
